@@ -200,7 +200,7 @@ def prepare(
             faction = _faction(FACTION, FACTION_TAG, FACTION_NAME, [PLAYER_C, PLAYER_B])
             text, count = re.subn(
                 r"<Factions>(\s*)<Factions>",
-                lambda m: "<Factions><Factions>" + faction,
+                lambda m, faction=faction: "<Factions><Factions>" + faction,
                 text,
                 count=1,
             )
@@ -212,7 +212,7 @@ def prepare(
             )
             text, count = re.subn(
                 r"<Players>(\s*)<dictionary>",
-                lambda m: "<Players><dictionary>" + members,
+                lambda m, members=members: "<Players><dictionary>" + members,
                 text,
                 count=1,
             )

@@ -1,0 +1,705 @@
+@namespace EssentialsQuasar.Components
+@using System.Globalization
+@using System.Text.Json
+@using System.Text.Json.Nodes
+
+<div class="ess-list-editor @(Depth > 0 ? "ess-list-editor-nested" : "")">
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <p class="ess-list-error" role="alert">@_error</p>
+    }
+
+    @foreach (OptionFieldDto suggestionField in Option.ItemFields.Where(candidate => candidate.AllowCustom && candidate.Suggestions.Count > 0))
+    {
+        <datalist id="@SuggestionId(suggestionField)">
+            @for (int suggestionIndex = 0; suggestionIndex < suggestionField.Suggestions.Count; suggestionIndex++)
+            {
+                string value = suggestionField.Suggestions[suggestionIndex];
+                string caption = suggestionIndex < suggestionField.SuggestionCaptions.Count
+                    ? suggestionField.SuggestionCaptions[suggestionIndex]
+                    : value;
+                <option value="@value">@caption</option>
+            }
+        </datalist>
+    }
+
+    @if (Option.ItemFields.Count > 0)
+    {
+        @if (UseTable)
+        {
+            <div class="ess-list-table-toolbar">
+                <button type="button" class="ess-btn ess-btn-sm" disabled="@Disabled" @onclick="AddAsync">
+                    <EssentialsIcon Name="plus" Size="14" /> @EffectiveAddLabel
+                </button>
+                <span class="ess-list-count">@Items.Count entr@(Items.Count == 1 ? "y" : "ies")</span>
+            </div>
+
+            @if (Items.Count == 0)
+            {
+                <div class="ess-list-empty">No entries yet.</div>
+            }
+            else
+            {
+                <div class="ess-list-table">
+                    <div class="ess-list-table-head" style="grid-template-columns: @TableColumns">
+                        @foreach (OptionFieldDto field in Option.ItemFields)
+                        {
+                            <span>@TableHeader(field)</span>
+                        }
+                        <span></span>
+                    </div>
+                    @for (int i = 0; i < Items.Count; i++)
+                    {
+                        int index = i;
+                        JsonObject item = ItemAt(index);
+                        <div class="ess-list-table-row" @key="item" style="grid-template-columns: @TableColumns">
+                            @foreach (OptionFieldDto field in Option.ItemFields)
+                            {
+                                <div class="ess-list-table-cell">
+                                    @if (field.Kind == "bool")
+                                    {
+                                        <span class="ess-list-bool">
+                                            <input type="checkbox" checked="@Bool(item, field.Name)"
+                                                   disabled="@Disabled" aria-label="@field.Label"
+                                                   @onchange="e => SetBoolAsync(index, field.Name, e)" />
+                                            <span>@(Bool(item, field.Name) ? "On" : "Off")</span>
+                                        </span>
+                                    }
+                                    else if (field.Kind == "enum")
+                                    {
+                                        <select class="ess-input ess-select" disabled="@Disabled"
+                                                aria-label="@field.Label" title="@field.Description"
+                                                value="@Text(item, field.Name)"
+                                                @onchange="e => SetTextAsync(index, field.Name, e)">
+                                            @for (int valueIndex = 0; valueIndex < field.EnumValues.Count; valueIndex++)
+                                            {
+                                                string value = field.EnumValues[valueIndex];
+                                                string caption = valueIndex < field.EnumCaptions.Count
+                                                    ? field.EnumCaptions[valueIndex]
+                                                    : value;
+                                                <option value="@value" selected="@(Text(item, field.Name) == value)">@caption</option>
+                                            }
+                                        </select>
+                                    }
+                                    else if (field.Kind is "int" or "long" or "float" or "double")
+                                    {
+                                        <input class="ess-input" type="number" disabled="@Disabled"
+                                               aria-label="@field.Label" title="@field.Description"
+                                               value="@Number(item, field.Name)"
+                                               step="@(field.Kind is "int" or "long" ? "1" : "any")"
+                                               @onchange="e => SetNumberAsync(index, field.Name, e)" />
+                                    }
+                                    else if (field.Suggestions.Count > 0 && field.AllowCustom)
+                                    {
+                                        <input class="ess-input" type="text" disabled="@Disabled"
+                                               aria-label="@field.Label" title="@field.Description"
+                                               list="@SuggestionId(field)"
+                                               value="@Text(item, field.Name)"
+                                               @onchange="e => SetTextAsync(index, field.Name, e)" />
+                                    }
+                                    else if (field.Suggestions.Count > 0)
+                                    {
+                                        <select class="ess-input ess-select" disabled="@Disabled"
+                                                aria-label="@field.Label" title="@field.Description"
+                                                value="@Text(item, field.Name)"
+                                                @onchange="e => SetTextAsync(index, field.Name, e)">
+                                            @for (int suggestionIndex = 0; suggestionIndex < field.Suggestions.Count; suggestionIndex++)
+                                            {
+                                                string value = field.Suggestions[suggestionIndex];
+                                                string caption = suggestionIndex < field.SuggestionCaptions.Count
+                                                    ? field.SuggestionCaptions[suggestionIndex]
+                                                    : value;
+                                                <option value="@value" selected="@(string.Equals(Text(item, field.Name), value, StringComparison.OrdinalIgnoreCase))">@caption</option>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(Text(item, field.Name))
+                                                && !field.Suggestions.Any(value => string.Equals(value, Text(item, field.Name), StringComparison.OrdinalIgnoreCase)))
+                                            {
+                                                <option value="@Text(item, field.Name)" selected="true">@Text(item, field.Name)</option>
+                                            }
+                                        </select>
+                                    }
+                                    else
+                                    {
+                                        <input class="ess-input" type="text" disabled="@Disabled"
+                                               aria-label="@field.Label" title="@field.Description"
+                                               value="@Text(item, field.Name)"
+                                               @onchange="e => SetTextAsync(index, field.Name, e)" />
+                                    }
+                                </div>
+                            }
+                            <button type="button" class="ess-icon-btn" disabled="@Disabled"
+                                    title="Remove entry" aria-label="Remove entry"
+                                    @onclick="() => RemoveAsync(index)">
+                                <EssentialsIcon Name="trash" Size="16" />
+                            </button>
+                        </div>
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            @if (Items.Count == 0)
+            {
+                <div class="ess-list-empty">No entries yet.</div>
+            }
+
+            @for (int i = 0; i < Items.Count; i++)
+            {
+                int index = i;
+                JsonObject item = ItemAt(index);
+                <div class="ess-list-item" @key="item">
+                    <div class="ess-list-item-head">
+                        <strong>@Caption(item, index)</strong>
+                        <button type="button" class="ess-icon-btn" disabled="@Disabled"
+                                title="Remove entry" aria-label="Remove entry"
+                                @onclick="() => RemoveAsync(index)">
+                            <EssentialsIcon Name="trash" Size="16" />
+                        </button>
+                    </div>
+                    <div class="ess-list-fields">
+                        @foreach (OptionFieldDto field in Option.ItemFields)
+                        {
+                            <div class="ess-list-field @(field.Kind is "list" or "struct" ? "ess-list-field-wide" : "")">
+                                <span>@field.Label</span>
+                                @if (field.Kind == "bool")
+                                {
+                                    <span class="ess-list-bool">
+                                        <input type="checkbox" checked="@Bool(item, field.Name)"
+                                               disabled="@Disabled" aria-label="@field.Label"
+                                               @onchange="e => SetBoolAsync(index, field.Name, e)" />
+                                        <span>@(Bool(item, field.Name) ? "On" : "Off")</span>
+                                    </span>
+                                }
+                                else if (field.Kind == "enum" && field.IsFlags)
+                                {
+                                    <div class="ess-flag-group" role="group" aria-label="@field.Label">
+                                        @foreach (string value in FlagValues(field))
+                                        {
+                                            bool selected = FlagSelected(Text(item, field.Name), value);
+                                            <label class="ess-flag">
+                                                <input type="checkbox" checked="@selected" disabled="@Disabled"
+                                                       aria-label="@FlagCaption(field, value)"
+                                                       @onchange="e => ToggleFlagAsync(index, field.Name, value, e)" />
+                                                <span>@FlagCaption(field, value)</span>
+                                            </label>
+                                        }
+                                    </div>
+                                    <small class="ess-list-field-desc">@FlagSummary(Text(item, field.Name), field)</small>
+                                }
+                                else if (field.Kind == "enum")
+                                {
+                                    <select class="ess-input ess-select" disabled="@Disabled"
+                                            aria-label="@field.Label" title="@field.Description"
+                                            value="@Text(item, field.Name)"
+                                            @onchange="e => SetTextAsync(index, field.Name, e)">
+                                        @for (int valueIndex = 0; valueIndex < field.EnumValues.Count; valueIndex++)
+                                        {
+                                            string value = field.EnumValues[valueIndex];
+                                            string caption = valueIndex < field.EnumCaptions.Count
+                                                ? field.EnumCaptions[valueIndex]
+                                                : value;
+                                            <option value="@value" selected="@(Text(item, field.Name) == value)">@caption</option>
+                                        }
+                                    </select>
+                                }
+                                else if (field.Kind is "int" or "long" or "float" or "double")
+                                {
+                                    <input class="ess-input" type="number" disabled="@Disabled"
+                                           aria-label="@field.Label" title="@field.Description"
+                                           value="@Number(item, field.Name)"
+                                           step="@(field.Kind is "int" or "long" ? "1" : "any")"
+                                           @onchange="e => SetNumberAsync(index, field.Name, e)" />
+                                }
+                                else if (field.Kind == "list")
+                                {
+                                    <StructuredListEditor Option="FieldOption(field)"
+                                                          Value="@Raw(item, field.Name)"
+                                                          ValueChanged="value => SetNestedAsync(index, field.Name, value)"
+                                                          Disabled="@Disabled"
+                                                          Depth="@(Depth + 1)"
+                                                          AddLabel="@NestedAddLabel(field.Label)"
+                                                          Table="true" />
+                                }
+                                else if (field.Kind == "struct")
+                                {
+                                    <textarea class="ess-input ess-textarea ess-mono" rows="3"
+                                              disabled="@Disabled" aria-label="@field.Label"
+                                              placeholder="{}"
+                                              @onchange="e => SetJsonAsync(index, field.Name, e)">@Raw(item, field.Name)</textarea>
+                                }
+                                else if (field.Suggestions.Count > 0 && field.AllowCustom)
+                                {
+                                    <input class="ess-input" type="text" disabled="@Disabled"
+                                           aria-label="@field.Label" title="@field.Description"
+                                           list="@SuggestionId(field)"
+                                           value="@Text(item, field.Name)"
+                                           @onchange="e => SetTextAsync(index, field.Name, e)" />
+                                }
+                                else if (field.Suggestions.Count > 0)
+                                {
+                                    <select class="ess-input ess-select" disabled="@Disabled"
+                                            aria-label="@field.Label" title="@field.Description"
+                                            value="@Text(item, field.Name)"
+                                            @onchange="e => SetTextAsync(index, field.Name, e)">
+                                        @for (int suggestionIndex = 0; suggestionIndex < field.Suggestions.Count; suggestionIndex++)
+                                        {
+                                            string value = field.Suggestions[suggestionIndex];
+                                            string caption = suggestionIndex < field.SuggestionCaptions.Count
+                                                ? field.SuggestionCaptions[suggestionIndex]
+                                                : value;
+                                            <option value="@value" selected="@(string.Equals(Text(item, field.Name), value, StringComparison.OrdinalIgnoreCase))">@caption</option>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(Text(item, field.Name))
+                                            && !field.Suggestions.Any(value => string.Equals(value, Text(item, field.Name), StringComparison.OrdinalIgnoreCase)))
+                                        {
+                                            <option value="@Text(item, field.Name)" selected="true">@Text(item, field.Name)</option>
+                                        }
+                                    </select>
+                                }
+                                else
+                                {
+                                    <input class="ess-input" type="text" disabled="@Disabled"
+                                           aria-label="@field.Label" title="@field.Description"
+                                           value="@Text(item, field.Name)"
+                                           @onchange="e => SetTextAsync(index, field.Name, e)" />
+                                }
+                                @if (!string.IsNullOrWhiteSpace(field.Description))
+                                {
+                                    <small class="ess-list-field-desc">@field.Description</small>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <div class="ess-list-actions">
+                <button type="button" class="ess-btn ess-btn-sm" disabled="@Disabled" @onclick="AddAsync">
+                    <EssentialsIcon Name="plus" Size="14" /> @EffectiveAddLabel
+                </button>
+                <span class="ess-list-count">@Items.Count entr@(Items.Count == 1 ? "y" : "ies")</span>
+            </div>
+        }
+    }
+    else
+    {
+        @if (Items.Count == 0)
+        {
+            <div class="ess-list-empty">No entries yet.</div>
+        }
+
+        @for (int i = 0; i < Items.Count; i++)
+        {
+            int index = i;
+            <div class="ess-list-primitive" @key="index">
+                @if (IsNumber)
+                {
+                    <input class="ess-input" type="number" step="any" disabled="@Disabled"
+                           aria-label="@Option.Label"
+                           value="@PrimitiveText(index)"
+                           @onchange="e => SetPrimitiveAsync(index, e)" />
+                }
+                else
+                {
+                    <input class="ess-input" type="text" disabled="@Disabled"
+                           aria-label="@Option.Label"
+                           value="@PrimitiveText(index)"
+                           @onchange="e => SetPrimitiveAsync(index, e)" />
+                }
+                <button type="button" class="ess-icon-btn" disabled="@Disabled"
+                        title="Remove entry" aria-label="Remove entry"
+                        @onclick="() => RemoveAsync(index)">
+                    <EssentialsIcon Name="trash" Size="16" />
+                </button>
+            </div>
+        }
+
+        <div class="ess-list-actions">
+            <button type="button" class="ess-btn ess-btn-sm" disabled="@Disabled" @onclick="AddAsync">
+                <EssentialsIcon Name="plus" Size="14" /> @EffectiveAddLabel
+            </button>
+            <span class="ess-list-count">@Items.Count entr@(Items.Count == 1 ? "y" : "ies")</span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public OptionDto Option { get; set; } = new();
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public int Depth { get; set; }
+    [Parameter] public string AddLabel { get; set; } = "Add entry";
+    [Parameter] public bool Table { get; set; }
+
+    private JsonArray Items { get; set; } = new();
+    private string _lastValue = "";
+    private string _error = "";
+    private readonly string _instanceId = Guid.NewGuid().ToString("N").Substring(0, 8);
+
+    private bool IsNumber =>
+        Option.ElementKind is "Int32" or "Int64" or "Single" or "Double" or "Decimal";
+
+    private bool UseTable =>
+        Table
+        && Option.ItemFields.Count is >= 2 and <= 4
+        && Option.ItemFields.All(optionField =>
+            optionField.Kind is not "list" and not "struct" && !optionField.IsFlags
+        );
+
+    private string TableColumns =>
+        string.Join(
+            " ",
+            Option.ItemFields.Select(optionField =>
+                    optionField.Kind switch
+                    {
+                        "bool" => "80px",
+                        "int" or "long" => "95px",
+                        "enum" => "minmax(130px, .9fr)",
+                        "string" when optionField.Suggestions.Count > 0 => "minmax(170px, 1fr)",
+                        "string" when optionField.Name == "Delay" => "120px",
+                        "string" => "minmax(0, 1.4fr)",
+                        _ => "minmax(0, 1fr)",
+                    }
+                )
+                .Append("34px")
+        );
+
+    private static string TableHeader(OptionFieldDto field) =>
+        field.Name == "Delay" ? $"{field.Label} (HH:MM:SS)" : field.Label;
+
+    private string SuggestionId(OptionFieldDto field) =>
+        $"ess-suggest-{_instanceId}-{field.Name}";
+
+    private static IEnumerable<string> FlagValues(OptionFieldDto field) =>
+        field.EnumValues.Where(value =>
+            !string.Equals(value, "All", StringComparison.OrdinalIgnoreCase)
+        );
+
+    private static string FlagCaption(OptionFieldDto field, string value)
+    {
+        int index = field.EnumValues.IndexOf(value);
+        return index >= 0 && index < field.EnumCaptions.Count
+            ? field.EnumCaptions[index]
+            : value;
+    }
+
+    private static bool FlagSelected(string text, string value)
+    {
+        if (
+            string.IsNullOrWhiteSpace(text)
+            || string.Equals(text.Trim(), "All", StringComparison.OrdinalIgnoreCase)
+        )
+            return true;
+
+        return text.Split(',')
+            .Any(part => string.Equals(part.Trim(), value, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string FlagSummary(string text, OptionFieldDto field)
+    {
+        if (
+            string.IsNullOrWhiteSpace(text)
+            || string.Equals(text.Trim(), "All", StringComparison.OrdinalIgnoreCase)
+        )
+            return "Every day";
+
+        string joined = string.Join(
+            ", ",
+            FlagValues(field)
+                .Where(value => FlagSelected(text, value))
+                .Select(value => FlagCaption(field, value))
+        );
+        return joined.Length == 0 ? "Every day" : joined;
+    }
+
+    private async Task ToggleFlagAsync(
+        int index,
+        string name,
+        string value,
+        ChangeEventArgs args
+    )
+    {
+        bool on =
+            args.Value is bool flag
+            ? flag
+            : bool.TryParse(args.Value?.ToString(), out bool parsed) && parsed;
+        OptionFieldDto? field = Option.ItemFields.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.Ordinal)
+        );
+        if (field is null)
+            return;
+
+        List<string> values = FlagValues(field).ToList();
+        HashSet<string> selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string current = Text(ItemAt(index), name);
+        if (
+            string.IsNullOrWhiteSpace(current)
+            || string.Equals(current.Trim(), "All", StringComparison.OrdinalIgnoreCase)
+        )
+            selected.UnionWith(values);
+        else
+            foreach (string part in current.Split(','))
+                if (!string.IsNullOrWhiteSpace(part))
+                    selected.Add(part.Trim());
+
+        if (on)
+            selected.Add(value);
+        else
+            selected.Remove(value);
+
+        string result =
+            selected.Count == 0 || selected.Count == values.Count
+                ? "All"
+                : string.Join(", ", values.Where(selected.Contains));
+        ItemAt(index)[name] = JsonValue.Create(result);
+        _error = "";
+        await PublishAsync();
+    }
+
+    private string EffectiveAddLabel =>
+        string.Equals(AddLabel, "Add entry", StringComparison.Ordinal)
+        && Depth == 0
+        && !string.IsNullOrWhiteSpace(Option.Label)
+            ? "Add " + Option.Label.TrimEnd('s').ToLowerInvariant()
+            : AddLabel;
+
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(Value, _lastValue, StringComparison.Ordinal))
+            return;
+
+        _lastValue = Value;
+        Items = Parse(Value);
+        _error = "";
+    }
+
+    private static JsonArray Parse(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return new JsonArray();
+
+        try
+        {
+            return JsonNode.Parse(value) as JsonArray ?? new JsonArray();
+        }
+        catch (JsonException)
+        {
+            return new JsonArray();
+        }
+    }
+
+    private JsonObject ItemAt(int index)
+    {
+        if (Items[index] is JsonObject item)
+            return item;
+
+        item = new JsonObject();
+        Items[index] = item;
+        return item;
+    }
+
+    private string Caption(JsonObject item, int index)
+    {
+        if (!string.IsNullOrWhiteSpace(Option.ItemCaption))
+        {
+            string value = Text(item, Option.ItemCaption);
+            if (!string.IsNullOrWhiteSpace(value))
+                return value;
+        }
+
+        return $"{Option.Label} {index + 1}";
+    }
+
+    private static string Text(JsonObject item, string name) =>
+        item[name] is JsonValue value && value.TryGetValue<string>(out string? text)
+            ? text ?? ""
+            : "";
+
+    private static OptionDto FieldOption(OptionFieldDto field) =>
+        new()
+        {
+            Name = field.Name,
+            Label = field.Label,
+            Description = field.Description,
+            Kind = "list",
+            ElementKind = field.ElementKind,
+            ItemFields = field.ItemFields,
+            ItemCaption = field.ItemCaption,
+        };
+
+    private static string NestedAddLabel(string label)
+    {
+        string singular = label.TrimEnd('s');
+        return string.IsNullOrWhiteSpace(singular)
+            ? "Add entry"
+            : "Add " + singular.ToLowerInvariant();
+    }
+
+    private static bool Bool(JsonObject item, string name) =>
+        item[name] is JsonValue value
+        && value.TryGetValue<bool>(out bool flag)
+        && flag;
+
+    private static string Number(JsonObject item, string name) =>
+        item[name] is JsonValue value
+        && value.TryGetValue<double>(out double number)
+            ? number.ToString("G", CultureInfo.InvariantCulture)
+            : "0";
+
+    private static string Raw(JsonObject item, string name) =>
+        item[name]?.ToJsonString() ?? "";
+
+    private string PrimitiveText(int index) =>
+        Items[index] is JsonValue value && value.TryGetValue<string>(out string? text)
+            ? text ?? ""
+            : Items[index]?.ToJsonString() ?? "";
+
+    private async Task AddAsync()
+    {
+        _error = "";
+        if (Option.ItemFields.Count > 0)
+        {
+            JsonObject item = new JsonObject();
+            foreach (OptionFieldDto field in Option.ItemFields)
+                item[field.Name] = DefaultValue(field);
+            Items.Add(item);
+        }
+        else
+        {
+            Items.Add(IsNumber ? JsonValue.Create(0) : JsonValue.Create(""));
+        }
+
+        await PublishAsync();
+    }
+
+    private static JsonNode? DefaultValue(OptionFieldDto field) =>
+        field.Kind switch
+        {
+            "bool" => JsonValue.Create(false),
+            "int" or "long" or "float" or "double" => JsonValue.Create(0),
+            "enum" when field.IsFlags => JsonValue.Create("All"),
+            "enum" => JsonValue.Create(field.EnumValues.FirstOrDefault() ?? ""),
+            "list" => new JsonArray(),
+            "struct" => new JsonObject(),
+            "string" when field.Suggestions.Count > 0 && !field.AllowCustom => JsonValue.Create(
+                field.Suggestions[0]
+            ),
+            "string" when field.Name == "Delay" => JsonValue.Create("00:00:01"),
+            _ => JsonValue.Create(""),
+        };
+
+    private async Task RemoveAsync(int index)
+    {
+        if (index < 0 || index >= Items.Count)
+            return;
+
+        Items.RemoveAt(index);
+        _error = "";
+        await PublishAsync();
+    }
+
+    private async Task SetTextAsync(int index, string name, ChangeEventArgs args)
+    {
+        ItemAt(index)[name] = JsonValue.Create(args.Value?.ToString() ?? "");
+        _error = "";
+        await PublishAsync();
+    }
+
+    private async Task SetBoolAsync(int index, string name, ChangeEventArgs args)
+    {
+        bool value = args.Value is bool flag
+            ? flag
+            : bool.TryParse(args.Value?.ToString(), out bool parsed) && parsed;
+        ItemAt(index)[name] = JsonValue.Create(value);
+        _error = "";
+        await PublishAsync();
+    }
+
+    private async Task SetNumberAsync(int index, string name, ChangeEventArgs args)
+    {
+        string text = args.Value?.ToString() ?? "";
+        JsonObject item = ItemAt(index);
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long whole))
+            item[name] = JsonValue.Create(whole);
+        else if (
+            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double real)
+            && double.IsFinite(real)
+        )
+            item[name] = JsonValue.Create(real);
+        else
+            return;
+
+        _error = "";
+        await PublishAsync();
+    }
+
+    private async Task SetJsonAsync(int index, string name, ChangeEventArgs args)
+    {
+        string text = args.Value?.ToString() ?? "";
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ItemAt(index)[name] = new JsonObject();
+            _error = "";
+            await PublishAsync();
+            return;
+        }
+
+        try
+        {
+            ItemAt(index)[name] = JsonNode.Parse(text);
+            _error = "";
+            await PublishAsync();
+        }
+        catch (JsonException)
+        {
+            _error = $"{name} is not valid JSON; the previous value was kept.";
+        }
+    }
+
+    private async Task SetNestedAsync(int index, string name, string value)
+    {
+        try
+        {
+            ItemAt(index)[name] = string.IsNullOrWhiteSpace(value)
+                ? new JsonArray()
+                : JsonNode.Parse(value);
+            _error = "";
+            await PublishAsync();
+        }
+        catch (JsonException)
+        {
+            _error = $"{name} is not valid JSON; the previous value was kept.";
+        }
+    }
+
+    private async Task SetPrimitiveAsync(int index, ChangeEventArgs args)
+    {
+        string text = args.Value?.ToString() ?? "";
+        if (IsNumber)
+        {
+            if (
+                double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double real)
+                && double.IsFinite(real)
+            )
+                Items[index] = JsonValue.Create(real);
+            else
+                return;
+        }
+        else
+        {
+            Items[index] = JsonValue.Create(text);
+        }
+
+        _error = "";
+        await PublishAsync();
+    }
+
+    private async Task PublishAsync()
+    {
+        string json = Items.ToJsonString();
+        _lastValue = json;
+        await ValueChanged.InvokeAsync(json);
+    }
+}

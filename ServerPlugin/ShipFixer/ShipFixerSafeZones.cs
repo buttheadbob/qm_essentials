@@ -67,6 +67,21 @@ internal sealed class ShipFixerSafeZones
         }
     }
 
+    // The captured zone entities keep their own world position, so they move with a shifted group.
+    internal void Shift(VRageMath.Vector3D offset)
+    {
+        foreach (var entry in blocks)
+        {
+            if (entry.Value.Zone?.PositionAndOrientation is not { } position)
+                continue;
+            entry.Value.Zone.PositionAndOrientation = new MyPositionAndOrientation(
+                position.Position + offset,
+                position.Forward,
+                position.Up
+            );
+        }
+    }
+
     private static void RemapGridFilter(
         MyObjectBuilder_SafeZone zone,
         Dictionary<long, MyObjectBuilder_CubeGrid> grids

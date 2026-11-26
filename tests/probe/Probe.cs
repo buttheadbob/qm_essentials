@@ -131,9 +131,9 @@ public sealed class ProbeCommands : CommandModule
         foreach (
             string name in new[]
             {
-                "ServerPlugin.Commands.EssentialsModule",
-                "ServerPlugin.Commands.ShipFixerCommands",
-                "ServerPlugin.Commands.StoneCommand",
+                "ServerPlugin.Features.Core.EssentialsModule",
+                "ServerPlugin.Features.Core.ShipFixerCommands",
+                "ServerPlugin.Features.Core.StoneCommand",
                 "ServerPlugin.ChatMuteService",
             }
         )
@@ -150,13 +150,20 @@ public sealed class ProbeCommands : CommandModule
 
         // The homes are cached; the file goes too
         EssType("ServerPlugin.HomeStore").GetField("data", Any).SetValue(null, null);
-        File.Delete(Path.Combine(MyFileSystem.UserDataPath, "Essentials.Homes.xml"));
+        File.Delete(
+            Path.Combine(
+                MyFileSystem.UserDataPath,
+                "Essentials",
+                "Essentials.Homes.xml"
+            )
+        );
 
         object executor = Get(Plugin, "AutoCommands");
-        foreach (object sequence in (IList)Get(executor, "running"))
-            sequence.GetType().GetMethod("ForceComplete").Invoke(sequence, null);
-        ((IList)Get(executor, "running")).Clear();
-        ((IDictionary)Get(executor, "schedules")).Clear();
+        EssType("Shared.Core.StepDirector").GetMethod("Clear").Invoke(null, null);
+        foreach (
+            object runtime in ((IDictionary)Get(executor, "runtimes")).Values
+        )
+            runtime.GetType().GetMethod("ResetWorld").Invoke(runtime, null);
         executor.GetType().GetMethod("ResetVoteState").Invoke(executor, null);
 
         object notices = Get(Plugin, "cleanupLookNotifications");
@@ -176,9 +183,11 @@ public sealed class ProbeCommands : CommandModule
     [Permission(MyPromoteLevel.Admin)]
     public string Auto()
     {
-        IEnumerable<string> names = ((IEnumerable)Get(Get(Plugin, "AutoCommands"), "running"))
+        object executor = Get(Plugin, "AutoCommands");
+        object snapshot = executor.GetType().GetMethod("Snapshot").Invoke(executor, null);
+        IEnumerable<string> names = ((IEnumerable)Get(snapshot, "Runs"))
             .Cast<object>()
-            .Select(sequence => (string)Get(sequence, "Name"));
+            .Select(run => (string)Get(run, "Name"));
         return Ok("auto", string.Join("|", names));
     }
 

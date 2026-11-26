@@ -42,6 +42,7 @@ plugin's manifest Id, because the loader profile enables dev folders by Id.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -50,8 +51,8 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-from xml.sax.saxutils import escape
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 HOME = Path.home()
 REPO = Path(__file__).resolve().parent.parent
@@ -80,7 +81,9 @@ DIRECT_TRANSPORT_REPO = Path(
 
 sys.path.insert(0, str(REMOTE_REPO / "skills" / "se-remote"))
 
-from se_remote import RemoteAPI  # noqa: E402
+from se_remote import RemoteAPI
+
+log = logging.getLogger(__name__)
 
 # Each pytest-xdist worker runs a rig of its own, on a slot of its own
 WORKER = os.environ.get("PYTEST_XDIST_WORKER")
@@ -130,9 +133,9 @@ def _alive(pid_file: Path, marker: str) -> int | None:
 
 
 def start_process(
-    command, need_gib: float, cwd: Path, log: Path, pid_file: Path, env=None
+    command, need_gib: float, cwd: Path, log_path: Path, pid_file: Path, env=None
 ):
-    with open(log, "w") as out:
+    with open(log_path, "w") as out:
         process = subprocess.Popen(
             [str(PARALLEL / "run-test.sh"), str(need_gib), "--", *map(str, command)],
             cwd=cwd,
@@ -148,9 +151,10 @@ def start_process(
 def _group_alive(pgid: int) -> bool:
     try:
         os.killpg(pgid, 0)
-        return True
     except ProcessLookupError:
         return False
+    else:
+        return True
 
 
 def stop_process(pid_file: Path, marker: str) -> None:
@@ -264,12 +268,12 @@ class Server:
         self.game_log = self.root / "data" / "SpaceEngineersDedicated.log"
         self.port = SLOT["DS_SERVER_PORT_BASE"]
         self.world = self.data / "Saves" / "EssentialsTest"
-        self.plugin_cfg = self.data / "Essentials.cfg"
+        self.plugin_cfg = self.data / "Essentials" / "Essentials.cfg"
         # What the probe's reload reads. The plugin rewrites Essentials.cfg on a
         # timer after every change, so a reload from it could read a torn file.
         self.probe_cfg = self.data / "EssentialsProbe.cfg"
         self.dedicated_cfg = self.data / "SpaceEngineers-Dedicated.cfg"
-        self.homes = self.data / "Essentials.Homes.xml"
+        self.homes = self.data / "Essentials" / "Essentials.Homes.xml"
         self.exports = self.data / "Essentials" / "ExportedGrids"
 
     def prepare(self, admins) -> None:
@@ -316,6 +320,7 @@ class Server:
             encoding="utf-8",
         )
         self.homes.unlink(missing_ok=True)
+        (self.data / "Essentials" / "Essentials.KnownSteamIds.txt").unlink(missing_ok=True)
         if self.exports.exists():
             shutil.rmtree(self.exports)
         (self.data / "spawn").mkdir(exist_ok=True)
@@ -325,6 +330,7 @@ class Server:
         if text is None:
             self.plugin_cfg.unlink(missing_ok=True)
         else:
+            self.plugin_cfg.parent.mkdir(parents=True, exist_ok=True)
             self.plugin_cfg.write_text(text, encoding="utf-8")
 
     def pid(self) -> int | None:
@@ -506,8 +512,8 @@ class Client:
         if self.pid():
             try:
                 self.api().exit_game(force=True)
-            except Exception:  # noqa: BLE001 -- not listening, or quit mid-reply
-                pass
+            except Exception as exc:  # noqa: BLE001 -- not listening, or quit mid-reply
+                log.debug("Client %s exit_game failed: %s", self.index, exc)
             deadline = time.monotonic() + 20
             while self.pid() and time.monotonic() < deadline:
                 time.sleep(0.5)
@@ -528,9 +534,10 @@ class Client:
                 raise RuntimeError(f"Client {self.index} exited, see {self.launch_log}")
             try:
                 api.ping()
-                return api
             except Exception:  # noqa: BLE001 -- not listening yet
                 time.sleep(3)
+            else:
+                return api
         raise TimeoutError(f"Client {self.index} has no Remote API")
 
 
@@ -549,8 +556,8 @@ def wait_world(api: RemoteAPI, timeout: float = 900.0) -> None:
                 api.control_click(text="OK", screen=box["index"])
             if not boxes and api.get_state().get("ready"):
                 return
-        except Exception:  # noqa: BLE001 -- the API times out while a world loads
-            pass
+        except Exception as exc:  # noqa: BLE001 -- the API times out while a world loads
+            log.debug("World readiness probe failed: %s", exc)
     raise TimeoutError("The world did not become ready")
 
 
@@ -562,8 +569,8 @@ def ensure_character(api: RemoteAPI, timeout: float = 300.0) -> dict:
             character = api.get_character()
             if character.get("state") not in (None, "dead"):
                 return character
-        except Exception:  # noqa: BLE001 -- 503 without a character
-            pass
+        except Exception as exc:  # noqa: BLE001 -- 503 without a character
+            log.debug("Character probe failed: %s", exc)
         try:
             screens = api.list_screens()
             medical = next(
@@ -576,10 +583,10 @@ def ensure_character(api: RemoteAPI, timeout: float = 300.0) -> dict:
                     try:
                         api.control_click(text=button, screen=medical)
                         break
-                    except Exception:  # noqa: BLE001 -- the other page of the screen
-                        continue
-        except Exception:  # noqa: BLE001 -- slow while the world streams in
-            pass
+                    except Exception as exc:  # noqa: BLE001 -- the other page of the screen
+                        log.debug("Click %s on the medical screen failed: %s", button, exc)
+        except Exception as exc:  # noqa: BLE001 -- slow while the world streams in
+            log.debug("Spawn screen probe failed: %s", exc)
         time.sleep(3)
     raise TimeoutError("No live character")
 

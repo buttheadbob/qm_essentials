@@ -10,32 +10,10 @@ from __future__ import annotations
 
 import time
 
-import pytest
-
 import prefabs
-from conftest import confirm, wait_until
-from session import offset, parse
-
-# The asteroid sits far from the players' home
-CENTER = (0.0, 0.0, -600.0)
-RADIUS = 40.0
-# A point on its +z face, towards the players
-SURFACE = (0.0, 0.0, -600.0 + RADIUS * 0.6)
-
-
-@pytest.fixture
-def rock(game):
-    reply = parse(game.a.probe("asteroid", 7, RADIUS, *CENTER))
-    rock_id = int(reply["id"])
-    wait_until(
-        lambda: content(game, rock_id, CENTER, RADIUS * 2) > 0, 20, "the asteroid"
-    )
-    return rock_id, reply["name"]
-
-
-def content(game, rock_id: int, center, radius: float) -> float:
-    reply = game.a.probe("content", rock_id, *center, radius)
-    return float(reply.removeprefix("Probe content: "))
+import pytest
+from conftest import CENTER, RADIUS, SURFACE, confirm, content, wait_until
+from session import offset
 
 
 def surface_point(game, rock_id: int):
@@ -57,24 +35,24 @@ def cut(game, rock_id: int, point, radius: float = 6.0) -> None:
 
 def test_protection_status_and_switches(game):
     assert (
-        game.a.ess("voxels protect status")
+        game.a.ess("admin voxels protect status")
         == "Voxel protection: missiles off, meteors off, grid collisions off."
     )
-    assert game.a.ess("voxels protect missiles on") == "Missile voxel protection on."
-    assert game.a.ess("voxels protect meteors yes") == "Meteor voxel protection on."
+    assert game.a.ess("admin voxels protect missiles on") == "Missile voxel protection on."
+    assert game.a.ess("admin voxels protect meteors yes") == "Meteor voxel protection on."
     assert (
-        game.a.ess("voxels protect collisions 1")
+        game.a.ess("admin voxels protect collisions 1")
         == "Grid collision voxel protection on."
     )
     assert (
-        game.a.ess("voxels protect status")
+        game.a.ess("admin voxels protect status")
         == "Voxel protection: missiles on, meteors on, grid collisions on."
     )
     saved = game.saved_cfg()
     for name in ("Missiles", "Meteors", "GridCollisions"):
         assert f"<ProtectVoxelsFrom{name}>true</ProtectVoxelsFrom{name}>" in saved, name
     assert (
-        game.a.ess("voxels protect collisions off")
+        game.a.ess("admin voxels protect collisions off")
         == "Grid collision voxel protection off."
     )
     assert (
@@ -84,8 +62,8 @@ def test_protection_status_and_switches(game):
 
 
 def test_protection_bad_input(game):
-    reply = game.a.ess("voxels protect missiles maybe")
-    assert "Usage: !ess voxels protect missiles" in reply, reply
+    reply = game.a.ess("admin voxels protect missiles maybe")
+    assert "Usage: !ess admin voxels protect missiles" in reply, reply
     assert game.cfg("ProtectVoxelsFromMissiles") == "False"
 
 
@@ -130,13 +108,13 @@ def test_reset_gps_point(game, rock):
 
 
 def test_reset_area_bad_input(game, rock):
-    assert game.a.ess("voxels reset area 0") == "Radius must be greater than 0."
-    assert game.a.ess("voxels reset gps 0 0 0 -5") == "Radius must be greater than 0."
+    assert game.a.ess("admin voxels reset area 0") == "Radius must be greater than 0."
+    assert game.a.ess("admin voxels reset gps 0 0 0 -5") == "Radius must be greater than 0."
     assert (
-        game.a.ess("voxels reset gps 0 5000 0 10")
+        game.a.ess("admin voxels reset gps 0 5000 0 10")
         == "No voxel maps intersect that area."
     )
-    assert game.a.ess("voxels reset area 10") == "No voxel maps intersect that area."
+    assert game.a.ess("admin voxels reset area 10") == "No voxel maps intersect that area."
 
 
 def damaged(game, rock_id: int):
@@ -162,9 +140,8 @@ def test_cleanup_unused_asteroids(game, rock):
 
 
 def test_cleanup_skips_asteroids_with_someone_near(game, rock):
-    rock_id, _ = rock
     game.a.teleport(offset(SURFACE, dz=10))
-    assert game.a.ess("voxels cleanup asteroids") == "Found 0 asteroid voxel map(s)."
+    assert game.a.ess("admin voxels cleanup asteroids") == "Found 0 asteroid voxel map(s)."
 
 
 def test_cleanup_distant_asteroids(game, rock):
@@ -172,7 +149,7 @@ def test_cleanup_distant_asteroids(game, rock):
     point, full = damaged(game, rock_id)
     # The players are about 560 m from the asteroid's centre
     assert (
-        game.a.ess("voxels cleanup distant 1000")
+        game.a.ess("admin voxels cleanup distant 1000")
         == "Found 0 distant asteroid voxel map(s)."
     )
     prompt, result = confirm(game.a, "voxels cleanup distant 300")
@@ -184,7 +161,7 @@ def test_cleanup_distant_asteroids(game, rock):
     wait_until(
         lambda: abs(content(game, rock_id, point, 8) - full) < 1, 10, "the reset"
     )
-    assert game.a.ess("voxels cleanup distant 0") == "Distance must be greater than 0."
+    assert game.a.ess("admin voxels cleanup distant 0") == "Distance must be greater than 0."
 
 
 def test_reset_all(game, rock):
@@ -202,9 +179,9 @@ def test_reset_all(game, rock):
 
 
 def test_planet_resets_without_planets(game):
-    assert game.a.ess("voxels reset planets") == "Found 0 planet(s)."
+    assert game.a.ess("admin voxels reset planets") == "Found 0 planet(s)."
     assert (
-        game.a.ess("voxels reset planet Earth")
+        game.a.ess("admin voxels reset planet Earth")
         == "Could not find planet matching 'Earth'."
     )
 

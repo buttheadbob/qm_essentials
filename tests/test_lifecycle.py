@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import time
 
-import pytest
-
 import prefabs
+import pytest
 from conftest import auto, step
 from session import FRONT
 
@@ -45,13 +44,13 @@ def test_restart_sequence_and_what_survives_it(game):
         ],
     )
     # Written by commands and the plugin, read back after the restart
-    assert game.a.ess("voxels protect meteors on") == "Meteor voxel protection on."
+    assert game.a.ess("admin voxels protect meteors on") == "Meteor voxel protection on."
     assert game.b.ess("home add keepsake") == "Home successfully added."
     started_before = game.plugin_log().count("Auto command 'Greeter' started (OnStart)")
     count = game.server.ready_count()
 
     before = game.b.mark()
-    assert game.a.ess("restart") == "Restart sequence 'Reboot' started."
+    assert game.a.ess("admin restart") == "Restart sequence 'Reboot' started."
     game.b.wait_line(
         before,
         lambda s, t: s == "Server" and t == "Restarting in 3",
@@ -60,7 +59,7 @@ def test_restart_sequence_and_what_survives_it(game):
     restarted(game, count)
 
     assert (
-        game.a.ess("voxels protect status")
+        game.a.ess("admin voxels protect status")
         == "Voxel protection: missiles off, meteors on, grid collisions off."
     )
     assert game.b.ess("home list") == "List of homes: keepsake"
@@ -84,7 +83,7 @@ def test_restart_now(game):
     game.a.probe("velocity", ship.entity_id, 0, 0, -1)
     count = game.server.ready_count()
     before = game.b.mark()
-    send_at_once(game, "!ess restart now")
+    send_at_once(game, "!ess admin restart now")
     restarted(game, count)
     assert "Never" not in [t for s, t in game.b.since(before) if s == "Server"]
     state = game.grid(ship)
@@ -93,14 +92,13 @@ def test_restart_now(game):
 
 
 @pytest.mark.xdist_group("restart_now")
-@pytest.mark.xfail(strict=True, reason="StopShipsOnStart is not implemented, SE1-0239")
 def test_stop_ships_on_start(game):
     assert after_restart.get("Coaster", 1.0) < 0.1
 
 
 def test_restart_without_a_sequence_is_immediate(game):
     count = game.server.ready_count()
-    send_at_once(game, "!ess restart")
+    send_at_once(game, "!ess admin restart")
     restarted(game, count)
 
 
@@ -113,7 +111,7 @@ def test_shutdown_sequence(game):
     )
     saved = game.world_mtime()
     before = game.b.mark()
-    assert game.a.ess("stop") == "Shutdown sequence 'Halt' started."
+    assert game.a.ess("admin stop") == "Shutdown sequence 'Halt' started."
     game.b.wait_line(
         before, lambda s, t: s == "Server" and t == "Stopping in 2", what="the warning"
     )
@@ -128,30 +126,30 @@ def test_stop_now_and_a_broken_config(game):
         OnShutdownSequence="Halt",
         AutoCommands=[auto("Halt", [step("None", delay="00:01:00"), step("Stop")])],
     )
-    send_at_once(game, "!ess stop now")
+    send_at_once(game, "!ess admin stop now")
     game.server.wait_exit(timeout=60)
 
-    for old in game.server.data.glob("Essentials.cfg.corrupted.*"):
+    for old in game.server.plugin_cfg.parent.glob("Essentials.cfg.corrupted.*"):
         old.unlink()
     game.server.plugin_cfg.write_text("<PluginConfig><Enabled>", encoding="utf-8")
     game.server.start()
     game.rejoin()
-    assert len(list(game.server.data.glob("Essentials.cfg.corrupted.*.txt"))) == 1
+    assert len(list(game.server.plugin_cfg.parent.glob("Essentials.cfg.corrupted.*.txt"))) == 1
     config = game.server.plugin_cfg.read_text(encoding="utf-8")
     assert "<MaxHomesPerPlayer>3</MaxHomesPerPlayer>" in config
-    assert game.a.ess("listauto") == "Auto commands: 0 configured, 0 running"
+    assert game.a.ess("admin listauto") == "Auto commands: 0 configured, 0 running"
 
 
 def test_restart_from_inside_a_sequence_is_immediate(game):
-    # A plain !ess restart in a sequence must not start the sequence again
+    # A plain !ess admin restart in a sequence must not start the sequence again
     game.configure(
         OnRestartSequence="Loop",
         AutoCommands=[
-            auto("Loop", [step("Announce", "Looping"), step("Command", "!ess restart")])
+            auto("Loop", [step("Announce", "Looping"), step("Command", "!ess admin restart")])
         ],
     )
     count = game.server.ready_count()
-    send_at_once(game, "!ess restart")
+    send_at_once(game, "!ess admin restart")
     restarted(game, count)
     time.sleep(5)
     assert game.server.ready_count() == count + 1

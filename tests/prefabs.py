@@ -20,8 +20,10 @@ KINDS = {
     "battery": (
         "BatteryBlock",
         "LargeBlockBatteryBlock",
-        "<Enabled>true</Enabled><CurrentStoredPower>3</CurrentStoredPower>"
-        "<ProducerEnabled>true</ProducerEnabled>",
+        (
+            "<Enabled>true</Enabled><CurrentStoredPower>3</CurrentStoredPower>"
+            "<ProducerEnabled>true</ProducerEnabled>"
+        ),
     ),
     "seat": ("Cockpit", "LargeBlockCockpitSeat", ""),
     "cargo": ("CargoContainer", "LargeBlockSmallContainer", ""),
@@ -30,9 +32,11 @@ KINDS = {
     "gatling": (
         "LargeGatlingTurret",
         "",
-        "<Enabled>false</Enabled><TargetCharacters>false</TargetCharacters>"
-        "<TargetMeteors>false</TargetMeteors><TargetSmallGrids>false</TargetSmallGrids>"
-        "<TargetLargeGrids>false</TargetLargeGrids><TargetMissiles>false</TargetMissiles>",
+        (
+            "<Enabled>false</Enabled><TargetCharacters>false</TargetCharacters>"
+            "<TargetMeteors>false</TargetMeteors><TargetSmallGrids>false</TargetSmallGrids>"
+            "<TargetLargeGrids>false</TargetLargeGrids><TargetMissiles>false</TargetMissiles>"
+        ),
     ),
     "launcher": (
         "SmallMissileLauncher",
@@ -115,7 +119,9 @@ class Grid:
 
     def world_of(self, cell):
         """World position of a cell's centre (the grid is not rotated)"""
-        return tuple(p + c * self.cell_m for p, c in zip(self.position, cell))
+        return tuple(
+            p + c * self.cell_m for p, c in zip(self.position, cell, strict=True)
+        )
 
     def top(self, dy: float = 0.0):
         """A point above the middle of the slab"""
@@ -152,4 +158,17 @@ def prefab_file(grids) -> str:
         "<Id><TypeId>MyObjectBuilder_PrefabDefinition</TypeId><SubtypeId>Test</SubtypeId></Id>"
         f"<CubeGrids>{''.join(g.xml() for g in grids)}</CubeGrids>"
         "</Prefab></Prefabs></Definitions>\n"
+    )
+
+
+def projector_xml(blueprint: Grid) -> str:
+    grid = (
+        blueprint.xml()
+        .replace("<CubeGrid>", "<MyObjectBuilder_CubeGrid>")
+        .replace("</CubeGrid>", "</MyObjectBuilder_CubeGrid>")
+    )
+    return (
+        f"<ProjectedGrids>{grid}</ProjectedGrids>"
+        '<ProjectionOffset x="0" y="2" z="0" /><ProjectionRotation x="0" y="0" z="0" />'
+        "<KeepProjection>true</KeepProjection><ShowOnlyBuildable>false</ShowOnlyBuildable>"
     )

@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Essentials Quasar worker adapter: services, companion channel, Discord
+       commands and the SDK operations the browser page calls. Quasar builds this
+       project from QuasarHub and loads the separate browser assembly it declares. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>EssentialsQuasar</AssemblyName>
+    <AssemblyName Condition="'$(EssentialsTestIdentity)' == 'true'">EssentialsQuasarTest</AssemblyName>
+    <RootNamespace>EssentialsQuasar</RootNamespace>
+    <QuasarPluginAbstractionsProject Condition="'$(QuasarPluginAbstractionsProject)' == ''">..\..\..\quasar\Quasar.Plugin.Abstractions\Quasar.Plugin.Abstractions.csproj</QuasarPluginAbstractionsProject>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EssentialsTestIdentity)' == 'true'">
+    <DefineConstants>$(DefineConstants);ESSENTIALS_TEST_IDENTITY</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Discord.Net" Version="3.16.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Essentials.Quasar.Browser\Essentials.Quasar.Browser.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(QuasarPluginAbstractionsAssembly)' != '' and Exists('$(QuasarPluginAbstractionsAssembly)')">
+    <Reference Include="Quasar.Plugin.Abstractions">
+      <HintPath>$(QuasarPluginAbstractionsAssembly)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="('$(QuasarPluginAbstractionsAssembly)' == '' or !Exists('$(QuasarPluginAbstractionsAssembly)')) and Exists('$(QuasarPluginAbstractionsProject)')">
+    <ProjectReference Include="$(QuasarPluginAbstractionsProject)" />
+  </ItemGroup>
+
+</Project>

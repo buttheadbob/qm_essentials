@@ -9,9 +9,8 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import wait_until
 from session import distance
@@ -54,7 +53,7 @@ def test_motd_url_only(game):
 
 
 def test_stats(game):
-    lines = game.a.ess("stats").splitlines()
+    lines = game.a.ess("admin stats").splitlines()
     assert lines[0] == "Server stats:"
     assert "World: Empty World" in lines
     assert "Players: 2/8" in lines
@@ -88,7 +87,7 @@ def test_player_count(game):
 
 
 def test_player_list(game):
-    lines = game.a.ess("playerlist").splitlines()
+    lines = game.a.ess("admin playerlist").splitlines()
     assert lines == [
         "Found 2 player(s) online:",
         "Alpha",
@@ -134,7 +133,7 @@ def test_updatename_and_listnames(game):
     assert game.b.ess("listnames") == "No players with mismatching names."
     try:
         assert (
-            game.a.ess("updatename Bravo Bravo Two") == "New identity name: Bravo Two"
+            game.a.ess("admin updatename Bravo Bravo Two") == "New identity name: Bravo Two"
         )
         assert (
             game.a.probe("hasidentity", world.PLAYER_B)
@@ -142,39 +141,39 @@ def test_updatename_and_listnames(game):
         )
         assert game.b.ess("listnames") == "Steam: Bravo | Identity: Bravo Two"
     finally:
-        game.a.ess(f"updatename {world.PLAYER_B} Bravo")
+        game.a.ess(f"admin updatename {world.PLAYER_B} Bravo")
     assert game.a.probe("hasidentity", world.PLAYER_B) == "Probe hasidentity: Bravo"
 
 
 def test_updatename_bad_input(game):
     assert (
-        game.a.ess("updatename Bravo")
-        == "Usage: !ess updatename <player|steamId|identityId> <newName>"
+        game.a.ess("admin updatename Bravo")
+        == "Usage: !ess admin updatename <player|steamId|identityId> <newName>"
     )
-    assert game.a.ess("updatename Zulu Yankee") == "Could not find that identity."
+    assert game.a.ess("admin updatename Zulu Yankee") == "Could not find that identity."
 
 
 def test_lastlogin(game):
-    reply = game.a.ess("lastlogin Bravo")
+    reply = game.a.ess("admin lastlogin Bravo")
     match = re.fullmatch(r"Bravo last login: (\d{4})-.*", reply)
     assert match and int(match.group(1)) >= 2026, reply
-    assert game.a.ess("lastlogin Zulu") == "Could not find that player."
+    assert game.a.ess("admin lastlogin Zulu") == "Could not find that player."
 
 
 def test_isnpc(game):
-    assert game.a.ess("isnpc Bravo") == "False"
-    assert game.a.ess(f"isnpc {world.NPC}") == "True"
-    assert game.a.ess("isnpc Zulu") == "Could not find that identity."
+    assert game.a.ess("admin isnpc Bravo") == "False"
+    assert game.a.ess(f"admin isnpc {world.NPC}") == "True"
+    assert game.a.ess("admin isnpc Zulu") == "Could not find that identity."
 
 
 def test_getfacid(game):
-    assert game.a.ess(f"getfacid {world.FACTION_TAG}") == str(world.FACTION)
-    assert game.a.ess("getfacid NOPE") == "Error faction not found."
+    assert game.a.ess(f"admin getfacid {world.FACTION_TAG}") == str(world.FACTION)
+    assert game.a.ess("admin getfacid NOPE") == "Error faction not found."
 
 
 def test_worldpcu(game):
     # The game's own counter; it drifts below zero in this rig, so only the format counts
-    assert re.fullmatch(r"Total world PCU: -?[\d,]+", game.a.ess("worldpcu"))
+    assert re.fullmatch(r"Total world PCU: -?[\d,]+", game.a.ess("admin worldpcu"))
 
 
 # --- promote levels and reserved slots ---------------------------------------
@@ -215,7 +214,7 @@ def test_setrank_refuses_numbers_outside_the_levels(game):
 
 def reserved(game) -> list[int]:
     text = game.server.dedicated_cfg.read_text(encoding="utf-8")
-    block = re.search(r"<Reserved>(.*?)</Reserved>", text, re.S)
+    block = re.search(r"<Reserved>(.*?)</Reserved>", text, re.DOTALL)
     return (
         [
             int(i)
@@ -287,9 +286,11 @@ def test_give_everyone(game):
         game.a.ess("admin give * Ingot Gold 7")
         == "Item(s) given to 2 online player(s)."
     )
-    for i, b in zip(ids, before):
+    for i, b in zip(ids, before, strict=True):
         wait_until(
-            lambda: game.inventory(i).get("Ingot/Gold", 0) == b + 7, 10, "the gold"
+            lambda i=i, b=b: game.inventory(i).get("Ingot/Gold", 0) == b + 7,
+            10,
+            "the gold",
         )
 
 
@@ -309,7 +310,7 @@ def test_give_bad_input(game):
 
 
 def test_mute_blocks_chat_until_unmuted(game):
-    assert game.a.ess("mute Bravo 5") == "Muted user Bravo for 5 minute(s)."
+    assert game.a.ess("admin mute Bravo 5") == "Muted user Bravo for 5 minute(s)."
     latest = game.a.chat_latest()
     b_before = game.b.mark()
     game.b.say("Can anyone hear me?")
@@ -321,13 +322,13 @@ def test_mute_blocks_chat_until_unmuted(game):
     time.sleep(2)
     assert "Can anyone hear me?" not in [t for _, t in game.a.relayed_since(latest)]
 
-    listed = game.a.ess("list mute").splitlines()
+    listed = game.a.ess("admin list mute").splitlines()
     assert listed[0] == "Muted users:"
     assert re.fullmatch(
         rf"Bravo \({game.b.steam_id}\): 00:0[45]:\d\d", listed[1]
     ), listed
 
-    assert game.a.ess("unmute Bravo") == "Unmuted user Bravo."
+    assert game.a.ess("admin unmute Bravo") == "Unmuted user Bravo."
     latest = game.a.chat_latest()
     game.b.say("Back again")
     wait_until(
@@ -335,27 +336,27 @@ def test_mute_blocks_chat_until_unmuted(game):
         10,
         "the chat",
     )
-    assert game.a.ess("list mute") == "No muted users."
+    assert game.a.ess("admin list mute") == "No muted users."
 
 
 def test_muted_player_can_still_run_commands(game):
-    game.a.ess("mute Bravo")
+    game.a.ess("admin mute Bravo")
     assert game.b.ess("home list") in ("You do not have any homes.",)
 
 
 def test_mute_indefinitely(game):
-    assert game.a.ess("mute Bravo") == "Muted user Bravo indefinitely."
-    assert game.a.ess("list mute").splitlines()[1] == f"Bravo ({game.b.steam_id}): inf"
+    assert game.a.ess("admin mute Bravo") == "Muted user Bravo indefinitely."
+    assert game.a.ess("admin list mute").splitlines()[1] == f"Bravo ({game.b.steam_id}): inf"
 
 
 def test_mute_bad_input(game):
-    assert game.a.ess("mute Bravo -1") == "Mute minutes must be 0 or greater."
-    assert game.a.ess("mute Zulu") == "Could not find user Zulu."
-    assert game.a.ess("unmute Zulu") == "Could not find user Zulu."
+    assert game.a.ess("admin mute Bravo -1") == "Mute minutes must be 0 or greater."
+    assert game.a.ess("admin mute Zulu") == "Could not find user Zulu."
+    assert game.a.ess("admin unmute Zulu") == "Could not find user Zulu."
     assert (
-        game.a.ess("unmute Bravo") == "Failed to unmute user Bravo. They are not muted."
+        game.a.ess("admin unmute Bravo") == "Failed to unmute user Bravo. They are not muted."
     )
-    assert game.a.ess("list mute") == "No muted users."
+    assert game.a.ess("admin list mute") == "No muted users."
 
 
 @pytest.mark.parametrize("verb", ["msg", "whis"])
@@ -382,7 +383,7 @@ def test_private_message_bad_input(game):
 
 
 def test_muted_player_cannot_send_private_messages(game):
-    game.a.ess("mute Bravo")
+    game.a.ess("admin mute Bravo")
     a_before = game.a.mark()
     assert game.b.ess("msg Alpha psst") == "You are muted in chat."
     time.sleep(1)
@@ -395,7 +396,7 @@ def test_muted_player_cannot_send_private_messages(game):
 def test_tphere_brings_a_grid(game):
     g = prefabs.Grid("Far Ship", (0.0, 0.0, -300.0), static=False, slab=(2, 1, 2))
     game.spawn(g)
-    assert game.a.ess('tphere "Far Ship"') == "Teleported 'Far Ship' to 'Alpha'."
+    assert game.a.ess('admin tphere "Far Ship"') == "Teleported 'Far Ship' to 'Alpha'."
     wait_until(
         lambda: distance(game.grid(g)["pos"], game.a.position()) < 50,
         10,
@@ -407,7 +408,7 @@ def test_tp_moves_a_grid_to_another(game):
     g = prefabs.Grid("Mover", (0.0, 0.0, -300.0), static=False, slab=(2, 1, 2))
     target = prefabs.Grid("Anchor", (300.0, 0.0, 0.0), slab=(2, 1, 2))
     game.spawn(g, target)
-    assert game.a.ess("tp Mover Anchor") == "Teleported 'Mover' to 'Anchor'."
+    assert game.a.ess("admin tp Mover Anchor") == "Teleported 'Mover' to 'Anchor'."
     wait_until(
         lambda: distance(game.grid(g)["pos"], target.position) < 50,
         10,
@@ -418,7 +419,7 @@ def test_tp_moves_a_grid_to_another(game):
 def test_tpto_moves_the_caller(game):
     target = prefabs.Grid("Beacon Rock", (0.0, 500.0, 0.0), slab=(2, 1, 2))
     game.spawn(target)
-    assert game.a.ess('tpto "Beacon Rock"') == "Teleported 'Alpha' to 'Beacon Rock'."
+    assert game.a.ess('admin tpto "Beacon Rock"') == "Teleported 'Alpha' to 'Beacon Rock'."
     time.sleep(3)
     assert distance(game.a.position(), target.position) < 50
 
@@ -427,13 +428,13 @@ def test_tp_another_player(game):
     game.a.ess("admin setrank Bravo SpaceMaster")
     target = prefabs.Grid("Meeting Point", (0.0, -400.0, 0.0), slab=(2, 1, 2))
     game.spawn(target)
-    reply = game.b.ess('tpto "Meeting Point"')
+    reply = game.b.ess('admin tpto "Meeting Point"')
     assert reply == "Teleported 'Bravo' to 'Meeting Point'.", reply
     time.sleep(3)
     assert distance(game.b.position(), target.position) < 50
 
 
 def test_tp_bad_input(game):
-    assert game.a.ess("tp Nowhere") == "Target entity not found."
-    assert game.a.ess("tpto Nowhere") == "Destination entity not found."
-    assert game.a.ess("tphere Nowhere") == "Target entity not found."
+    assert game.a.ess("admin tp Nowhere") == "Target entity not found."
+    assert game.a.ess("admin tpto Nowhere") == "Destination entity not found."
+    assert game.a.ess("admin tphere Nowhere") == "Target entity not found."

@@ -6,8 +6,26 @@ namespace Shared.Logging;
 
 public class PluginLogger : LogFormatter, IPluginLogger
 {
+    private static Action<PluginLogEntry> entryWritten;
+
+    /// <summary>
+    /// Raised after an entry is written to the game log. Handlers must be quick and
+    /// must never throw; a failing handler is ignored. Null when nobody listens, so
+    /// the per-entry cost is one comparison.
+    /// </summary>
+    public static event Action<PluginLogEntry> EntryWritten
+    {
+        add => entryWritten += value;
+        remove => entryWritten -= value;
+    }
+
     public PluginLogger(string pluginName)
-        : base($"{pluginName}: ") { }
+        : base($"{pluginName}: ")
+    {
+        PluginName = pluginName;
+    }
+
+    public string PluginName { get; }
 
     public bool IsTraceEnabled => MyLog.Default.LogEnabled;
     public bool IsDebugEnabled => MyLog.Default.LogEnabled;
@@ -24,6 +42,7 @@ public class PluginLogger : LogFormatter, IPluginLogger
 
         // Keen does not have a Trace log level, using Debug instead
         MyLog.Default.Log(MyLogSeverity.Debug, "{0}", Format(ex, message, data));
+        Raise(LogEntryLevel.Trace, message, data, ex);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -33,6 +52,7 @@ public class PluginLogger : LogFormatter, IPluginLogger
             return;
 
         MyLog.Default.Log(MyLogSeverity.Debug, "{0}", Format(ex, message, data));
+        Raise(LogEntryLevel.Debug, message, data, ex);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -42,6 +62,7 @@ public class PluginLogger : LogFormatter, IPluginLogger
             return;
 
         MyLog.Default.Log(MyLogSeverity.Info, "{0}", Format(ex, message, data));
+        Raise(LogEntryLevel.Info, message, data, ex);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -51,6 +72,7 @@ public class PluginLogger : LogFormatter, IPluginLogger
             return;
 
         MyLog.Default.Log(MyLogSeverity.Warning, "{0}", Format(ex, message, data));
+        Raise(LogEntryLevel.Warning, message, data, ex);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -60,6 +82,7 @@ public class PluginLogger : LogFormatter, IPluginLogger
             return;
 
         MyLog.Default.Log(MyLogSeverity.Error, "{0}", Format(ex, message, data));
+        Raise(LogEntryLevel.Error, message, data, ex);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -69,6 +92,7 @@ public class PluginLogger : LogFormatter, IPluginLogger
             return;
 
         MyLog.Default.Log(MyLogSeverity.Critical, "{0}", Format(ex, message, data));
+        Raise(LogEntryLevel.Critical, message, data, ex);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -105,5 +129,27 @@ public class PluginLogger : LogFormatter, IPluginLogger
     public void Critical(string message, params object[] data)
     {
         Critical(null, message, data);
+    }
+
+    private void Raise(LogEntryLevel level, string message, object[] data, Exception ex)
+    {
+        Action<PluginLogEntry> handler = entryWritten;
+        if (handler == null)
+            return;
+
+        try
+        {
+            string text =
+                message == null
+                    ? ""
+                    : data == null || data.Length == 0
+                        ? message
+                        : string.Format(message, data);
+            handler(new PluginLogEntry(DateTime.UtcNow, level, PluginName, text, ex));
+        }
+        catch
+        {
+            // A relay must never disturb the game's logging.
+        }
     }
 }

@@ -10,9 +10,10 @@ from __future__ import annotations
 import datetime
 import time
 
+import prefabs
 import pytest
-
 from conftest import auto, step, wait_until
+from session import FRONT
 
 
 def announced(game, before, text, timeout=15.0, player=None):
@@ -51,7 +52,7 @@ def test_runauto_runs_the_steps_in_order_with_their_delays(game):
         ]
     )
     before = game.b.mark()
-    assert game.a.ess("runauto Countdown") == "Auto command 'Countdown' started."
+    assert game.a.ess("admin runauto Countdown") == "Auto command 'Countdown' started."
     t3 = announced(game, before, "Three")
     t2 = announced(game, before, "Two")
     t1 = announced(game, before, "One")
@@ -64,16 +65,16 @@ def test_runauto_runs_the_steps_in_order_with_their_delays(game):
 def test_runauto_by_name_ignores_case(game):
     game.configure(AutoCommands=[auto("Hello World", [step("Announce", "Hi")])])
     before = game.b.mark()
-    assert game.a.ess("runauto hello world") == "Auto command 'hello world' started."
+    assert game.a.ess("admin runauto hello world") == "Auto command 'hello world' started."
     announced(game, before, "Hi")
 
 
 def test_runauto_bad_input(game):
     game.configure(AutoCommands=[auto("Empty", [])])
-    assert game.a.ess("runauto") == "Usage: !ess runauto <name>"
-    assert game.a.ess("runauto Nothing") == "No auto command named 'Nothing'."
+    assert game.a.ess("admin runauto") == "Usage: !ess admin runauto <name>"
+    assert game.a.ess("admin runauto Nothing") == "No auto command named 'Nothing'."
     # A command without steps cannot run
-    assert game.a.ess("runauto Empty") == "No auto command named 'Empty'."
+    assert game.a.ess("admin runauto Empty") == "No auto command named 'Empty'."
 
 
 def test_a_running_command_does_not_start_twice(game):
@@ -82,8 +83,8 @@ def test_a_running_command_does_not_start_twice(game):
             auto("Slow", [step("Announce", "Slow start", "00:00:20"), step("None")])
         ]
     )
-    game.a.ess("runauto Slow")
-    game.a.ess("runauto Slow")
+    game.a.ess("admin runauto Slow")
+    game.a.ess("admin runauto Slow")
     assert game.auto_running() == ["Slow"]
     assert (
         "Auto command 'Slow' is already running; skipping (runauto)"
@@ -98,17 +99,14 @@ def test_listauto(game):
             auto("Ticker", [step("None")], trigger="Timed", Interval="01:00:00"),
         ]
     )
-    assert game.a.ess("listauto").splitlines() == [
-        "Auto commands: 2 configured, 0 running",
-        "- Slow [Disabled] 2 step(s)",
-        "- Ticker [Timed] 1 step(s)",
-    ]
-    game.a.ess("runauto Slow")
-    assert game.a.ess("listauto").splitlines()[-3:] == [
-        "- Ticker [Timed] 1 step(s)",
-        "Running auto commands:",
-        "1. Slow",
-    ]
+    lines = game.a.ess("admin listauto").splitlines()
+    assert lines[0] == "Auto commands: 2 configured, 0 running"
+    assert any(line.startswith("- Slow [Disabled] 2 step(s)") for line in lines)
+    assert any(line.startswith("- Ticker [Timed] 1 step(s)") for line in lines)
+    game.a.ess("admin runauto Slow")
+    lines = game.a.ess("admin listauto").splitlines()
+    assert lines[-2] == "Running auto commands:"
+    assert lines[-1].startswith("1. Slow")
 
 
 def test_cancelauto_stops_the_sequence(game):
@@ -120,17 +118,17 @@ def test_cancelauto_stops_the_sequence(game):
         ]
     )
     before = game.b.mark()
-    game.a.ess("runauto Long")
+    game.a.ess("admin runauto Long")
     announced(game, before, "Begin")
-    assert game.a.ess("cancelauto long") == "Cancelled 1 instance(s) of 'long'."
+    assert game.a.ess("admin cancelauto long") == "Cancelled 1 instance(s) of 'long'."
     time.sleep(8)
     assert "End" not in server_lines(game, before)
     assert game.auto_running() == []
 
 
 def test_cancelauto_bad_input(game):
-    assert game.a.ess("cancelauto") == "Usage: !ess cancelauto <name>"
-    assert game.a.ess("cancelauto Ghost") == "No running auto command named 'Ghost'."
+    assert game.a.ess("admin cancelauto") == "Usage: !ess admin cancelauto <name>"
+    assert game.a.ess("admin cancelauto Ghost") == "No running auto command named 'Ghost'."
 
 
 def test_cancel_by_index(game):
@@ -140,8 +138,8 @@ def test_cancel_by_index(game):
             auto("Second", [step("None", delay="00:00:30"), step("None")]),
         ]
     )
-    game.a.ess("runauto First")
-    game.a.ess("runauto Second")
+    game.a.ess("admin runauto First")
+    game.a.ess("admin runauto Second")
     assert game.auto_running() == ["First", "Second"]
     assert game.a.ess("admin cancelautobyindex 3") == "3 is out of range."
     assert (
@@ -161,15 +159,15 @@ def test_command_step_runs_essentials_commands_as_the_server(game):
             auto(
                 "Cmd",
                 [
-                    step("Command", "!ess broadcast From a step"),
+                    step("Command", "!ess admin broadcast From a step"),
                     # The leading ! is optional, and the server may run admin commands
-                    step("Command", "ess voxels protect missiles on"),
+                    step("Command", "ess admin voxels protect missiles on"),
                 ],
             )
         ]
     )
     before = game.b.mark()
-    game.a.ess("runauto Cmd")
+    game.a.ess("admin runauto Cmd")
     announced(game, before, "From a step")
     wait_until(
         lambda: game.cfg("ProtectVoxelsFromMissiles") == "True",
@@ -179,11 +177,11 @@ def test_command_step_runs_essentials_commands_as_the_server(game):
 
 
 def test_command_step_cannot_reach_other_roots(game):
-    game.configure(AutoCommands=[auto("Other", [step("Command", "!stone")])])
-    warnings = log_count(game, "unrecognised command line '!stone'")
-    game.a.ess("runauto Other")
+    game.configure(AutoCommands=[auto("Other", [step("Command", "!definitelynotacommand")])])
+    warnings = log_count(game, "unrecognised command line '!definitelynotacommand'")
+    game.a.ess("admin runauto Other")
     wait_until(
-        lambda: log_count(game, "unrecognised command line '!stone'") > warnings,
+        lambda: log_count(game, "unrecognised command line '!definitelynotacommand'") > warnings,
         10,
         "the warning",
     )
@@ -206,7 +204,7 @@ def test_notify_step_fonts(game):
         ]
     )
     mark = game.b.notification_mark()
-    game.a.ess("runauto Notes")
+    game.a.ess("admin runauto Notes")
     assert game.b.wait_notification(mark, "Font note")["font"] == "Blue"
     assert game.b.wait_notification(mark, "Legacy note")["font"] == "Green"
     assert game.b.wait_notification(mark, "Plain note")["font"] == "White"
@@ -225,7 +223,7 @@ def test_announce_step_with_a_colour(game):
         ]
     )
     before = game.b.mark()
-    game.a.ess("runauto Colour")
+    game.a.ess("admin runauto Colour")
     announced(game, before, "Red text")
     announced(game, before, "RGB text")
 
@@ -234,14 +232,14 @@ def test_save_step(game):
     game.configure(AutoCommands=[auto("Saver", [step("Save")])])
     before = game.world_mtime()
     time.sleep(1.1)
-    game.a.ess("runauto Saver")
+    game.a.ess("admin runauto Saver")
     wait_until(lambda: game.world_mtime() > before, 30, "the save")
 
 
 def test_reload_config_step(game):
     game.configure(AutoCommands=[auto("Reloader", [step("ReloadConfig")])])
     count = log_count(game, "Dedicated config reloaded", magnetar=True)
-    game.a.ess("runauto Reloader")
+    game.a.ess("admin runauto Reloader")
     wait_until(
         lambda: log_count(game, "Dedicated config reloaded", magnetar=True) > count,
         30,
@@ -265,7 +263,7 @@ def test_runauto_step_chains_commands(game):
     )
     warnings = log_count(game, "no auto command named 'Missing'")
     before = game.b.mark()
-    game.a.ess("runauto Outer")
+    game.a.ess("admin runauto Outer")
     announced(game, before, "Outer")
     announced(game, before, "Inner")
     wait_until(
@@ -294,7 +292,7 @@ def test_shell_script_runs_before_the_action(game):
     )
     before = game.b.mark()
     started = now()
-    game.a.ess("runauto Shell")
+    game.a.ess("admin runauto Shell")
     done = announced(game, before, "After shell")
     assert marker.read_text().strip() == "ran"
     assert done - started > 1.5
@@ -316,7 +314,7 @@ def test_shell_script_with_arguments(game):
         ]
     )
     before = game.b.mark()
-    game.a.ess("runauto Shell")
+    game.a.ess("admin runauto Shell")
     announced(game, before, "After echo")
     assert marker.exists()
 
@@ -340,7 +338,7 @@ def test_shell_script_timeout(game):
     )
     before = game.b.mark()
     started = now()
-    game.a.ess("runauto Hang")
+    game.a.ess("admin runauto Hang")
     done = announced(game, before, "After hang", timeout=20)
     assert 2.5 < done - started < 15
     wait_until(
@@ -362,7 +360,7 @@ def test_none_step_is_a_pure_delay(game):
         ]
     )
     before = game.b.mark()
-    game.a.ess("runauto Wait")
+    game.a.ess("admin runauto Wait")
     t0 = announced(game, before, "Before")
     t1 = announced(game, before, "After")
     assert t1 - t0 > 3.0
@@ -487,9 +485,6 @@ def test_player_count_trigger_with_cooldown(game):
 
 
 def test_grid_count_trigger(game):
-    import prefabs
-    from session import FRONT
-
     game.configure(
         AutoCommands=[
             auto(
@@ -586,7 +581,7 @@ def test_vote_passes_and_runs_the_command(game):
     # 1 yes (the starter), 1 no: half passes a 0.5 ratio
     announced(game, before, "Vote 'Party' passed (1/2).", player=game.a)
     announced(game, before, "Party time", player=game.a)
-    debug = game.a.ess("vote debug").splitlines()
+    debug = game.a.ess("admin vote debug").splitlines()
     assert "Last vote: Party" in debug and "Last result: passed" in debug
 
 
@@ -623,18 +618,18 @@ def test_vote_bad_input(game):
 
 def test_vote_cancel_debug_and_reset(game):
     game.configure(AutoCommands=VOTES, VoteDurationSeconds=30)
-    assert game.a.ess("vote cancel") == "No vote is in progress."
+    assert game.a.ess("admin vote cancel") == "No vote is in progress."
     before = game.b.mark()
     game.b.ess("vote Night")
-    debug = game.a.ess("vote debug").splitlines()
+    debug = game.a.ess("admin vote debug").splitlines()
     assert debug[0] == "Voting state:"
     assert "Current vote: Night" in debug
     assert "Votes: 1 yes, 0 no (100% yes)" in debug
-    assert game.a.ess("vote cancel") == "Vote 'Night' cancelled."
+    assert game.a.ess("admin vote cancel") == "Vote 'Night' cancelled."
     announced(game, before, "Vote 'Night' cancelled.")
-    assert "Last result: cancelled" in game.a.ess("vote debug").splitlines()
-    assert game.a.ess("vote reset") == "Vote state reset."
-    debug = game.a.ess("vote debug").splitlines()
+    assert "Last result: cancelled" in game.a.ess("admin vote debug").splitlines()
+    assert game.a.ess("admin vote reset") == "Vote state reset."
+    debug = game.a.ess("admin vote debug").splitlines()
     assert (
         "Current vote: (none)" in debug
         and "Last vote: (none)" in debug

@@ -1,6 +1,6 @@
 """Entity and grid administration: entities find/stop/delete/kill/power/eject/
 refresh, grids list/export/import/ejectall/stopall/static large, admin
-makeship/makestation/rename, protect/unprotect, convert, gridtype and !stone.
+makeship/makestation/rename, protect/unprotect, convert, gridtype and !ess stone.
 
 Commands that take the looked-at grid get it from the server's view of the
 character's head, so the tests turn the character with Remote first."""
@@ -10,14 +10,13 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import rig
 import world
+from conftest import CENTER as ROCK_CENTER
 from conftest import confirm, wait_until
 from session import FRONT, distance, offset, parse, vector
-from test_voxels import CENTER as ROCK_CENTER, rock  # noqa: F401
 
 
 def look_at_grid(player, g: prefabs.Grid, stand=None) -> None:
@@ -41,15 +40,15 @@ def test_entities_find(game):
     g = station("Find Me")
     game.spawn(g)
     assert (
-        game.a.ess('entities find "find me"')
+        game.a.ess('admin entities find "find me"')
         == f"Found 1 entities:\nFind Me ({g.entity_id})"
     )
-    assert game.a.ess("entities find Zulu") == "Found 0 entities matching 'Zulu'."
+    assert game.a.ess("admin entities find Zulu") == "Found 0 entities matching 'Zulu'."
 
 
 def test_entities_find_voxels_by_storage_name(game):
     reply = parse(game.a.probe("asteroid", 3, 20, 0, 0, -3000))
-    lines = game.a.ess("entities find ProcAsteroid").splitlines()
+    lines = game.a.ess("admin entities find ProcAsteroid").splitlines()
     assert f"{reply['name']} ({reply['id']})" in lines, lines
 
 
@@ -58,7 +57,7 @@ def test_entities_stop(game):
     game.spawn(g)
     game.a.probe("velocity", g.entity_id, 0, 0, -20)
     time.sleep(1)
-    assert game.a.ess("entities stop Drifter") == "Entity 'Drifter' stopped."
+    assert game.a.ess("admin entities stop Drifter") == "Entity 'Drifter' stopped."
     time.sleep(1)
     assert max(abs(v) for v in game.grid(g)["vel"]) < 0.1
 
@@ -77,13 +76,13 @@ def test_entities_delete(game):
 
 def test_entities_delete_refuses_characters(game):
     character = game.b.state()["character"]
-    assert game.a.ess(f"entities delete {character}") == "You cannot delete characters."
-    assert game.a.ess("entities delete Zulu") == "Entity 'Zulu' not found."
+    assert game.a.ess(f"admin entities delete {character}") == "You cannot delete characters."
+    assert game.a.ess("admin entities delete Zulu") == "Entity 'Zulu' not found."
 
 
 def test_entities_kill(game):
     a_before = game.a.mark()
-    assert game.a.ess("entities kill Bravo") == "Killed Bravo."
+    assert game.a.ess("admin entities kill Bravo") == "Killed Bravo."
     game.a.wait_line(
         a_before,
         lambda s, t: s == "Server" and t == "Bravo was killed by an admin",
@@ -102,9 +101,9 @@ def test_entities_kill(game):
 def test_entities_kill_bad_input(game):
     g = station("Not Alive")
     game.spawn(g)
-    assert game.a.ess("entities kill Zulu") == "Entity 'Zulu' not found."
+    assert game.a.ess("admin entities kill Zulu") == "Entity 'Zulu' not found."
     assert (
-        game.a.ess('entities kill "Not Alive"')
+        game.a.ess('admin entities kill "Not Alive"')
         == "Entity 'Not Alive' is not a character."
     )
 
@@ -116,27 +115,27 @@ def test_entities_power(game):
     g.add("cargo", (4, 1, 0))
     game.spawn(g)
     assert (
-        game.a.ess("entities poweroff Plant")
+        game.a.ess("admin entities poweroff Plant")
         == "Disabled 2 of 2 power block(s) on 'Plant'."
     )
     assert game.block(g.blocks["reactor"])["enabled"] == "0"
     assert game.block(g.blocks["battery"])["enabled"] == "0"
     assert (
-        game.a.ess("entities poweroff Plant")
+        game.a.ess("admin entities poweroff Plant")
         == "Disabled 0 of 2 power block(s) on 'Plant'."
     )
     assert (
-        game.a.ess("entities poweron Plant")
+        game.a.ess("admin entities poweron Plant")
         == "Enabled 2 of 2 power block(s) on 'Plant'."
     )
     assert game.block(g.blocks["reactor"])["enabled"] == "1"
 
 
 def test_entities_power_bad_input(game):
-    assert game.a.ess("entities poweroff Zulu") == "Entity 'Zulu' not found."
+    assert game.a.ess("admin entities poweroff Zulu") == "Entity 'Zulu' not found."
     character = game.a.state()["character"]
     assert re.fullmatch(
-        r"Entity '.+' is not a grid\.", game.a.ess(f"entities poweron {character}")
+        r"Entity '.+' is not a grid\.", game.a.ess(f"admin entities poweron {character}")
     )
 
 
@@ -156,10 +155,10 @@ def seated_b(game):
 
 
 def test_entities_eject_player(game, seated_b):
-    assert game.a.ess("entities eject Bravo") == "Player 'Bravo' ejected."
+    assert game.a.ess("admin entities eject Bravo") == "Player 'Bravo' ejected."
     wait_until(lambda: game.b.state()["seat"] == "0", 10, "B out of the seat")
     assert (
-        game.a.ess("entities eject Bravo")
+        game.a.ess("admin entities eject Bravo")
         == "Player 'Bravo' is not online/seated, or could not be found seated offline."
     )
 
@@ -169,15 +168,15 @@ def test_entities_eject_player(game, seated_b):
     reason="eject all changes the entity list while enumerating it, SE1-0243",
 )
 def test_entities_eject_all(game, seated_b):
-    assert game.a.ess("entities eject all") == "Ejected 1 player(s) from their seats."
+    assert game.a.ess("admin entities eject all") == "Ejected 1 player(s) from their seats."
     wait_until(lambda: game.b.state()["seat"] == "0", 10, "B out of the seat")
 
 
 def test_grids_ejectall(game, seated_b):
-    assert game.a.ess("grids ejectall Bus") == "Ejected 1 player(s) from their seats."
+    assert game.a.ess("admin grids ejectall Bus") == "Ejected 1 player(s) from their seats."
     wait_until(lambda: game.b.state()["seat"] == "0", 10, "B out of the seat")
     assert (
-        game.a.ess("grids ejectall Nowhere")
+        game.a.ess("admin grids ejectall Nowhere")
         == "Grid with name 'Nowhere' was not found."
     )
 
@@ -288,14 +287,14 @@ def test_grids_export_and_import(game):
     g = station("Exported")
     game.spawn(g)
     path = game.server.exports / "depot.xml"
-    assert game.a.ess("grids export Exported depot") == f"Grid saved to {path}"
+    assert game.a.ess("admin grids export Exported depot") == f"Grid saved to {path}"
     assert "<DisplayName>Exported</DisplayName>" in path.read_text(encoding="utf-8")
     assert (
-        game.a.ess("grids export Exported depot.xml") == "Export file already exists."
+        game.a.ess("admin grids export Exported depot.xml") == "Export file already exists."
     )
 
     game.a.probe("clear")
-    assert game.a.ess("grids import depot") == f"Importing grid from {path}"
+    assert game.a.ess("admin grids import depot") == f"Importing grid from {path}"
     wait_until(lambda: game.named("Exported"), 10, "the imported grid")
     imported = game.grid(game.named("Exported")[0])
     assert distance(imported["pos"], game.a.position()) < 100
@@ -304,15 +303,15 @@ def test_grids_export_and_import(game):
 
 def test_grids_export_stays_in_its_folder(game):
     game.spawn(station("Sneaky"))
-    reply = game.a.ess("grids export Sneaky ../../escape")
+    reply = game.a.ess("admin grids export Sneaky ../../escape")
     assert reply == f"Grid saved to {game.server.exports / 'escape.xml'}"
     assert not (game.server.data / "escape.xml").exists()
 
 
 def test_grids_import_bad_input(game):
-    assert game.a.ess("grids import missing") == "File does not exist."
-    assert game.a.ess("grids import missing Zulu") == "Target entity not found."
-    assert game.a.ess("grids export Zulu file") == "Entity 'Zulu' not found."
+    assert game.a.ess("admin grids import missing") == "File does not exist."
+    assert game.a.ess("admin grids import missing Zulu") == "Target entity not found."
+    assert game.a.ess("admin grids export Zulu file") == "Entity 'Zulu' not found."
 
 
 # --- stopping and converting -------------------------------------------------
@@ -327,7 +326,7 @@ def test_grids_stopall(game):
     for g in ships:
         game.a.probe("velocity", g.entity_id, 0, 5, 0)
     time.sleep(1)
-    assert game.a.ess("grids stopall") == "Stopped 2 grid(s)."
+    assert game.a.ess("admin grids stopall") == "Stopped 2 grid(s)."
     time.sleep(1)
     for g in ships:
         assert max(abs(v) for v in game.grid(g)["vel"]) < 0.1
@@ -347,7 +346,7 @@ def test_grids_static_large(game):
     assert result == "Converted 1 large grid(s) to stations."
     wait_until(lambda: game.grid(large)["static"], 10, "the station")
     assert not game.grid(small)["static"]
-    assert game.a.ess("grids static large") == "No large ship grids found."
+    assert game.a.ess("admin grids static large") == "No large ship grids found."
 
 
 def test_admin_makeship_and_makestation(game):
@@ -431,22 +430,22 @@ def test_protect_and_unprotect(game):
     g = station("Shielded")
     game.spawn(g)
     assert (
-        game.a.ess("protect Shielded")
+        game.a.ess("admin protect Shielded")
         == "Protected 1 grid(s): damage blocked, editing blocked."
     )
     assert protection(game, g) == (False, False)
     assert (
-        game.a.ess("protect Shielded -allowDamage")
+        game.a.ess("admin protect Shielded -allowDamage")
         == "Protected 1 grid(s): damage allowed, editing blocked."
     )
     assert protection(game, g) == (True, False)
     assert (
-        game.a.ess("protect Shielded -allowEdit")
+        game.a.ess("admin protect Shielded -allowEdit")
         == "Protected 1 grid(s): damage blocked, editing allowed."
     )
     assert protection(game, g) == (False, True)
     assert (
-        game.a.ess("unprotect Shielded")
+        game.a.ess("admin unprotect Shielded")
         == "Unprotected 1 grid(s): damage and editing allowed."
     )
     assert protection(game, g) == (True, True)
@@ -457,7 +456,7 @@ def test_protect_by_look(game):
     game.spawn(g)
     look_at_grid(game.a, g)
     assert (
-        game.a.ess("protect") == "Protected 1 grid(s): damage blocked, editing blocked."
+        game.a.ess("admin protect") == "Protected 1 grid(s): damage blocked, editing blocked."
     )
     assert protection(game, g) == (False, False)
 
@@ -465,11 +464,11 @@ def test_protect_by_look(game):
 def test_protect_bad_input(game):
     game.spawn(station("Shielded"))
     assert (
-        game.a.ess("protect Shielded -forever")
-        == "Unknown option '-forever'. Usage: !ess protect [gridName] [-allowDamage] [-allowEdit]"
+        game.a.ess("admin protect Shielded -forever")
+        == "Unknown option '-forever'. Usage: !ess admin protect [gridName] [-allowDamage] [-allowEdit]"
     )
-    assert game.a.ess("protect Zulu") == "Could not find the Grid."
-    assert game.a.ess("unprotect Zulu") == "Could not find the Grid."
+    assert game.a.ess("admin protect Zulu") == "Could not find the Grid."
+    assert game.a.ess("admin unprotect Zulu") == "Could not find the Grid."
 
 
 # --- convert -----------------------------------------------------------------
@@ -512,12 +511,12 @@ def test_convert_refusals(game):
 def test_convert_refuses_protected_grids(game):
     g = station("Locked Rig", owner=world.PLAYER_B)
     game.spawn(g)
-    game.a.ess('protect "Locked Rig"')
+    game.a.ess('admin protect "Locked Rig"')
     look_at_grid(game.b, g)
     assert game.b.ess("convert") == "Grid 'Locked Rig' is admin protected."
 
 
-# --- !stone ------------------------------------------------------------------
+# --- !ess stone ------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -534,17 +533,17 @@ def quarry(game):
 def test_stone_deletes_stone_only(game, quarry):
     g, cargo = quarry
     look_at_grid(game.b, g)
-    assert game.b.command("!stone") == "500 Stone Deleted."
+    assert game.b.command("!ess stone") == "500 Stone Deleted."
     assert game.inventory(cargo) == {"Ore/Iron": 100.0}
 
 
 def test_stone_cooldown(game, quarry):
     g, cargo = quarry
     look_at_grid(game.b, g)
-    game.b.command("!stone")
+    game.b.command("!ess stone")
     game.a.probe("additem", cargo, "Ore", "Stone", 50)
     assert re.fullmatch(
-        r"Command is still on cooldown for \d+ seconds\.", game.b.command("!stone")
+        r"Command is still on cooldown for \d+ seconds\.", game.b.command("!ess stone")
     )
     assert game.inventory(cargo)["Ore/Stone"] == 50.0
 
@@ -553,10 +552,10 @@ def test_stone_without_cooldown(game, quarry):
     game.configure(StoneCooldownInSeconds=0)
     g, cargo = quarry
     look_at_grid(game.b, g)
-    game.b.command("!stone")
+    game.b.command("!ess stone")
     game.a.probe("additem", cargo, "Ore", "Stone", 50)
-    # The total counts every !stone since the server started
-    lines = game.b.command("!stone true").splitlines()
+    # The total counts every !ess stone since the server started
+    lines = game.b.command("!ess stone true").splitlines()
     assert lines[0] == "50 Stone Deleted."
     assert re.fullmatch(
         r"\d+ Stone Deleted in total on this instance\.", lines[1]
@@ -569,7 +568,7 @@ def test_stone_skips_grids_of_others(game):
     game.spawn(g)
     game.a.probe("additem", cargo, "Ore", "Stone", 10)
     look_at_grid(game.b, g)
-    assert game.b.command("!stone") == "0 Stone Deleted; skipped 1 unowned grid(s)."
+    assert game.b.command("!ess stone") == "0 Stone Deleted; skipped 1 unowned grid(s)."
     assert game.inventory(cargo) == {"Ore/Stone": 10.0}
 
 
@@ -579,7 +578,7 @@ def test_stone_on_a_faction_grid(game):
     game.spawn(g)
     game.a.probe("additem", cargo, "Ore", "Stone", 10)
     look_at_grid(game.b, g)
-    assert game.b.command("!stone") == "10 Stone Deleted."
+    assert game.b.command("!ess stone") == "10 Stone Deleted."
 
 
 def test_stone_from_a_seat(game):
@@ -595,9 +594,9 @@ def test_stone_from_a_seat(game):
     game.spawn(g)
     game.a.probe("additem", cargo, "Ore", "Stone", 25)
     game.b.sit(g.world_of((1, 1, 1)), seat)
-    assert game.b.command("!stone") == "25 Stone Deleted."
+    assert game.b.command("!ess stone") == "25 Stone Deleted."
 
 
 def test_stone_with_nothing_in_sight(game):
     game.b.look_at(offset(game.b.position(), dy=100))
-    assert game.b.command("!stone") == "No grid found in your line of sight."
+    assert game.b.command("!ess stone") == "No grid found in your line of sight."

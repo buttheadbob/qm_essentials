@@ -24,10 +24,21 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import prefabs  # noqa: E402
-import rig  # noqa: E402
-import session  # noqa: E402
-from session import CLIENTS, SERVER, parse, vector  # noqa: E402
+import prefabs
+import rig
+import session
+from session import CLIENTS, SERVER, parse, vector
+
+# The asteroid sits far from the players' home
+CENTER = (0.0, 0.0, -600.0)
+RADIUS = 40.0
+# A point on its +z face, towards the players
+SURFACE = (0.0, 0.0, -600.0 + RADIUS * 0.6)
+
+
+def content(game, rock_id: int, center, radius: float) -> float:
+    reply = game.a.probe("content", rock_id, *center, radius)
+    return float(reply.removeprefix("Probe content: "))
 
 ATTACH = os.environ.get("ES_ATTACH") == "1"
 KEEP = os.environ.get("ES_KEEP") == "1"
@@ -99,7 +110,7 @@ class Game:
         if down:
             if not self.b.client.pid():
                 # A test that banned B and failed
-                self.a.ess(f"unban {self.b.steam_id}")
+                self.a.ess(f"admin unban {self.b.steam_id}")
             for client in down:
                 client.stop()
             session.join_all(down)
@@ -220,6 +231,19 @@ def session_game():
 def game(session_game):
     session_game.reset()
     return session_game
+
+
+@pytest.fixture
+def rock(game):
+    """A procedural asteroid the tests can cut and reset."""
+    reply = parse(game.a.probe("asteroid", 7, RADIUS, *CENTER))
+    rock_id = int(reply["id"])
+    wait_until(
+        lambda: content(game, rock_id, CENTER, RADIUS * 2) > 0,
+        20,
+        "the asteroid",
+    )
+    return rock_id, reply["name"]
 
 
 def pytest_collection_modifyitems(items):

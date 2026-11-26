@@ -9,9 +9,8 @@ binds them, so a refused command never runs."""
 
 from __future__ import annotations
 
-import pytest
-
 import commands
+import pytest
 from session import NO_PERMISSION
 
 ALL = commands.all_commands()
@@ -22,18 +21,18 @@ PUBLIC = [c for c in ALL if c.level == "None"]
 def test_the_source_declares_every_documented_group():
     lines = {c.line for c in ALL}
     for line in (
-        "!ess cleanup delete",
-        "!ess voxels reset all",
-        "!ess blocks remove type",
+        "!ess admin cleanup delete",
+        "!ess admin voxels reset all",
+        "!ess admin blocks remove type",
         "!ess admin makeship",
-        "!ess transfer",
-        "!ess ban",
-        "!ess say",
+        "!ess admin transfer",
+        "!ess admin ban",
+        "!ess admin say",
         "!ess claim",
         "!ess acceptgrid",
-        "!stone",
-        "!fixship",
-        "!reload",
+        "!ess stone",
+        "!ess fixship",
+        "!ess admin reload",
     ):
         assert line in lines, line
 
@@ -92,22 +91,21 @@ def test_unknown_command(game):
 SAMPLES = {
     # level -> commands of that level that are harmless without arguments
     "Moderator": [
-        "!ess pcu checkowner",
-        "!ess pcu checkauthor",
-        "!ess fixshipmodid",
-        "!fixshipmodid",
+        "!ess admin pcu checkowner",
+        "!ess admin pcu checkauthor",
+        "!ess admin fixship id",
     ],
     "SpaceMaster": [
-        "!ess grids stopall",
-        "!ess entities find",
-        "!ess transfer",
-        "!ess unprotect",
+        "!ess admin grids stopall",
+        "!ess admin entities find",
+        "!ess admin transfer",
+        "!ess admin unprotect",
     ],
     "Admin": [
-        "!ess worldpcu",
-        "!ess listauto",
-        "!ess stats",
-        "!ess voxels protect status",
+        "!ess admin worldpcu",
+        "!ess admin listauto",
+        "!ess admin stats",
+        "!ess admin voxels protect status",
     ],
 }
 
@@ -122,12 +120,6 @@ def test_promoted_player(game, level):
         assert game.b.command(command.line) == NO_PERMISSION, command.line
 
 
-def test_short_forms_run_the_same_code(game):
-    assert (
-        game.a.command("!fixshipmodid") == "Correct Usage is !ess fixshipmodid EntityID"
-    )
-    assert (
-        game.a.command("!ess fixshipmodid")
-        == "Correct Usage is !ess fixshipmodid EntityID"
-    )
-    assert game.b.command("!fixshipmod") == NO_PERMISSION
+def test_short_forms_are_not_registered(game):
+    # The only command root is !ess; the old roots are gone from the source.
+    assert {command.root for command in ALL} == {"ess"}

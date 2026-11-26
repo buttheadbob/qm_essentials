@@ -1,6 +1,7 @@
-"""The ship fixer: !ess fixship and !fixship for players (look target or name,
+"""The ship fixer: !ess fixship for players (look target or name,
 confirmation, cooldown, ownership, faction access, the off switch, occupied
-seats, projectors) and the moderator variants fixshipmod and fixshipmodid.
+seats, projectors), !ess fixship transfer, and the moderator variants
+!ess admin fixship and !ess admin fixship id.
 
 A fixed grid is cut and pasted, so it comes back under a new entity id; the
 tests find it by name."""
@@ -10,9 +11,8 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import wait_until
 from session import FRONT, distance, offset, parse
@@ -63,7 +63,7 @@ def test_fixship_by_name_and_the_short_form(game):
     game.spawn(g)
     assert PROMPT.fullmatch(game.b.ess("fixship Wreck"))
     # The short form shares the confirmation
-    assert game.b.command("!fixship Wreck") == "Ship was fixed!"
+    assert game.b.command("!ess fixship Wreck") == "Ship was fixed!"
     fixed(game, g)
 
 
@@ -130,7 +130,7 @@ def test_fixship_switched_off(game):
     game.spawn(wreck())
     assert game.b.ess("fixship Wreck") == "This command was disabled for players use!"
     assert (
-        game.b.command("!fixship Wreck") == "This command was disabled for players use!"
+        game.b.command("!ess fixship Wreck") == "This command was disabled for players use!"
     )
 
 
@@ -156,15 +156,8 @@ def occupied(game):
     return g
 
 
-def test_fixship_refuses_occupied_grids(game, occupied):
-    assert (
-        game.b.ess("fixship Bus")
-        == "Cockpits or seats are still occupied! Clear them first and try again."
-    )
-
-
-def test_fixship_ejects_when_allowed(game, occupied):
-    game.configure(ShipFixerEjectPlayers=True)
+def test_fixship_ejects_occupied_grids(game, occupied):
+    # Pilots are always ejected; the confirmation starts on the first call.
     game.b.ess("fixship Bus")
     assert game.b.ess("fixship Bus") == "Ship was fixed!"
     wait_until(lambda: game.a.state()["seat"] == "0", 10, "A out of the seat")
@@ -173,12 +166,10 @@ def test_fixship_ejects_when_allowed(game, occupied):
 
 @pytest.mark.parametrize("remove", [False, True])
 def test_fixship_and_projectors(game, remove):
-    from test_blocks import projector_xml
-
     game.configure(ShipFixerRemoveBlueprintsFromProjectors=remove)
     g = wreck()
     blueprint = prefabs.Grid("Blueprint", (0.0, 0.0, 0.0), slab=(1, 1, 1))
-    g.add("projector", (2, 1, 2), extra=projector_xml(blueprint))
+    g.add("projector", (2, 1, 2), extra=prefabs.projector_xml(blueprint))
     game.spawn(g)
     assert projector_of(game, g.entity_id) == {"enabled": "1", "blueprints": "1"}
     game.b.ess("fixship Wreck")
@@ -198,27 +189,27 @@ def projector_of(game, grid_id: int) -> dict:
 def test_fixshipmod_needs_no_ownership_or_cooldown(game):
     game.spawn(wreck(owner=world.PLAYER_B, name="Any Wreck"))
     for _ in range(2):
-        assert PROMPT.fullmatch(game.a.ess('fixshipmod "Any Wreck"'))
-        assert game.a.ess('fixshipmod "Any Wreck"') == "Ship was fixed!"
+        assert PROMPT.fullmatch(game.a.ess('admin fixship "Any Wreck"'))
+        assert game.a.ess('admin fixship "Any Wreck"') == "Ship was fixed!"
 
 
 def test_fixshipmod_by_look(game):
     g = wreck()
     game.spawn(g)
     look(game.a, g)
-    game.a.ess("fixshipmod")
-    assert game.a.ess("fixshipmod") == "Ship was fixed!"
+    game.a.ess("admin fixship")
+    assert game.a.ess("admin fixship") == "Ship was fixed!"
     fixed(game, g)
 
 
 def test_fixshipmodid(game):
     g = wreck()
     game.spawn(g)
-    assert PROMPT.fullmatch(game.a.command(f"!fixshipmodid {g.entity_id}"))
-    assert game.a.ess(f"fixshipmodid {g.entity_id}") == "Ship was fixed!"
+    assert PROMPT.fullmatch(game.a.command(f"!ess admin fixship id {g.entity_id}"))
+    assert game.a.ess(f"admin fixship id {g.entity_id}") == "Ship was fixed!"
     fixed(game, g)
-    assert game.a.ess("fixshipmodid 0") == "Correct Usage is !ess fixshipmodid EntityID"
-    assert game.a.ess("fixshipmodid 12345") == "Grid not found"
+    assert game.a.ess("admin fixship id 0") == "Correct Usage is !ess admin fixship id <EntityID>"
+    assert game.a.ess("admin fixship id 12345") == "Grid not found"
 
 
 @pytest.mark.parametrize("parallel", [False, True])
@@ -257,9 +248,9 @@ def test_fixship_preserves_safe_zone(game, state, parallel):
         </Component></ComponentData></Components></ComponentContainer>""",
     )
     game.spawn(station)
-    assert PROMPT.fullmatch(game.b.command("!fixship Station"))
+    assert PROMPT.fullmatch(game.b.ess("fixship Station"))
     before = parse(game.a.probe("blockzone", station.entity_id))
-    assert game.b.command("!fixship Station") == "Ship was fixed!"
+    assert game.b.ess("fixship Station") == "Ship was fixed!"
     new_id = fixed(game, station, blocks=26)
     after = parse(game.a.probe("blockzone", new_id))
     for snapshot in (before, after):

@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import re
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import confirm, wait_until
 from session import FRONT, offset, parse
@@ -98,22 +97,24 @@ def test_identity_purge_closes_the_grids(game):
 def test_identity_clean_leaves_npcs_unless_asked(game):
     make_identity(game, "Old Human", 100)
     make_identity(game, "Old Bot", 100, npc=True)
-    without = game.a.ess("identity clean 30")
-    with_npcs = game.a.ess("identity clean 30 true")
-    count = lambda text: int(
-        re.search(r"remove (\d+) old", text).group(1)
-    )  # noqa: E731
+    without = game.a.ess("admin identity clean 30")
+    with_npcs = game.a.ess("admin identity clean 30 true")
+    def count(text: str) -> int:
+        match = re.search(r"remove (\d+) old", text)
+        assert match is not None, text
+        return int(match.group(1))
+
     assert count(without) == 1
     assert count(with_npcs) > 1
 
 
 def test_identity_clean_nothing_old(game):
     assert (
-        game.a.ess("identity clean 3650")
+        game.a.ess("admin identity clean 3650")
         == "No identities found older than 3650 day(s)."
     )
     assert (
-        game.a.ess("identity purge 3650")
+        game.a.ess("admin identity purge 3650")
         == "No identities found older than 3650 day(s)."
     )
 
@@ -123,7 +124,7 @@ def test_identity_clean_nothing_old(game):
     reason="identity clean counts online players with 0 or fewer days, SE1-0245",
 )
 def test_identity_clean_never_takes_online_players(game):
-    reply = game.a.ess("identity clean 0")
+    reply = game.a.ess("admin identity clean 0")
     assert reply == "No identities found older than 0 day(s).", reply
 
 
@@ -142,7 +143,7 @@ def test_identity_clear(game):
     )
     assert not has_identity(game, ghost)
     assert not game.exists(g)
-    assert game.a.ess("identity clear Zulu") == "No identity found for Zulu."
+    assert game.a.ess("admin identity clear Zulu") == "No identity found for Zulu."
 
 
 # --- reputation --------------------------------------------------------------
@@ -164,7 +165,7 @@ def test_rep_wipe(game):
     )
     assert result == f"Wiped {total} reputation relation(s)."
     assert reps(game) == {"players": 0, "factions": 0}
-    assert game.a.ess("rep wipe") == "Wiped 0 reputations."
+    assert game.a.ess("admin rep wipe") == "Wiped 0 reputations."
 
 
 def test_rep_wipe_players_only(game):
@@ -188,16 +189,16 @@ def make_faction(game, tag: str, founder: int) -> None:
 
 
 def test_faction_info(game):
-    lines = game.a.ess(f"faction info {world.FACTION_TAG}").splitlines()
+    lines = game.a.ess(f"admin faction info {world.FACTION_TAG}").splitlines()
     assert lines == [
         f"ETF - {world.FACTION_NAME} - 2 member(s)",
         f"  Charlie ({world.PLAYER_C}) - Founder",
         f"  Bravo ({world.PLAYER_B}) - Member",
     ]
-    everything = game.a.ess("faction info")
+    everything = game.a.ess("admin faction info")
     assert "ETF - " in everything
-    assert re.search(r"^SPRT - .* - NPC$", everything, re.M), everything
-    assert game.a.ess("faction info NOPE") == "No matching factions found."
+    assert re.search(r"^SPRT - .* - NPC$", everything, re.MULTILINE), everything
+    assert game.a.ess("admin faction info NOPE") == "No matching factions found."
 
 
 def test_faction_remove(game):
@@ -210,19 +211,19 @@ def test_faction_remove(game):
     )
     assert result == "TMP removed."
     assert game.a.probe("factioninfo", "TMP") == "Probe factioninfo: none"
-    assert game.a.ess("faction remove NOPE") == "NOPE is not a faction on this server."
+    assert game.a.ess("admin faction remove NOPE") == "NOPE is not a faction on this server."
 
 
 def test_faction_clean(game):
     founder = make_identity(game, "Small Founder", 0)
     make_faction(game, "SML", founder)
-    prompt = game.a.ess("faction clean 2")
+    prompt = game.a.ess("admin faction clean 2")
     assert re.fullmatch(
         r"This will remove \d+ faction\(s\) with fewer than 2 valid member\(s\)\. "
         r"Run the same command again within 30 seconds to confirm\.",
         prompt,
     ), prompt
-    result = game.a.ess("faction clean 2")
+    result = game.a.ess("admin faction clean 2")
     assert re.fullmatch(
         r"Removed \d+ faction\(s\) with fewer than 2 valid member\(s\)\.", result
     ), result
@@ -237,7 +238,7 @@ def test_faction_clean(game):
 
 def test_faction_clean_nothing(game):
     assert (
-        game.a.ess("faction clean 0")
+        game.a.ess("admin faction clean 0")
         == "No factions found with fewer than 0 valid member(s)."
     )
 

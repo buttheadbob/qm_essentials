@@ -7,8 +7,6 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import rig
 import session
 from conftest import wait_until
@@ -18,7 +16,7 @@ STRANGER = 76561199500098765
 
 def banned(game) -> list[int]:
     text = game.server.dedicated_cfg.read_text(encoding="utf-8")
-    block = re.search(r"<Banned>(.*?)</Banned>", text, re.S)
+    block = re.search(r"<Banned>(.*?)</Banned>", text, re.DOTALL)
     return (
         [
             int(i)
@@ -34,7 +32,7 @@ def offline(game, player) -> bool:
 
 
 def test_kick(game):
-    assert game.a.ess("kick Bravo") == "Player 'Bravo' kicked."
+    assert game.a.ess("admin kick Bravo") == "Player 'Bravo' kicked."
     wait_until(lambda: offline(game, game.b), 30, "B gone")
     game.rejoin([game.b.client])
     assert game.b.ess("home list") == "You do not have any homes."
@@ -43,7 +41,7 @@ def test_kick(game):
 def test_ban_and_unban_a_player(game):
     steam = game.b.steam_id
     try:
-        assert game.a.ess("ban Bravo") == f"Player Bravo banned. ({steam})"
+        assert game.a.ess("admin ban Bravo") == f"Player Bravo banned. ({steam})"
         assert steam in banned(game)
         wait_until(lambda: offline(game, game.b), 30, "B gone")
         # B cannot come back while banned
@@ -53,7 +51,7 @@ def test_ban_and_unban_a_player(game):
         time.sleep(60)
         assert offline(game, game.b)
     finally:
-        assert game.a.ess(f"unban {steam}") == f"Player Bravo unbanned. ({steam})"
+        assert game.a.ess(f"admin unban {steam}") == f"Player Bravo unbanned. ({steam})"
     assert steam not in banned(game)
     game.rejoin([game.b.client])
     assert game.b.ess("home list") == "You do not have any homes."
@@ -62,26 +60,23 @@ def test_ban_and_unban_a_player(game):
 def test_ban_someone_never_seen(game):
     try:
         assert (
-            game.a.ess(f"ban {STRANGER}") == f"Player {STRANGER} banned. ({STRANGER})"
+            game.a.ess(f"admin ban {STRANGER}") == f"Player {STRANGER} banned. ({STRANGER})"
         )
         assert STRANGER in banned(game)
     finally:
         assert (
-            game.a.ess(f"unban {STRANGER}")
+            game.a.ess(f"admin unban {STRANGER}")
             == f"Player {STRANGER} unbanned. ({STRANGER})"
         )
     assert STRANGER not in banned(game)
 
 
 def test_kick_and_ban_bad_input(game):
-    assert game.a.ess("kick Zulu") == "Player not found."
-    assert game.a.ess("ban Zulu") == "Player 'Zulu' not found."
-    assert game.a.ess("unban Zulu") == "Player 'Zulu' not found."
+    assert game.a.ess("admin kick Zulu") == "Player not found."
+    assert game.a.ess("admin ban Zulu") == "Player 'Zulu' not found."
+    assert game.a.ess("admin unban Zulu") == "Player 'Zulu' not found."
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Motd is shown only by !ess motd, never on joining, SE1-0239"
-)
 def test_motd_on_joining(game):
     game.configure(Motd="Welcome back, pilot")
     game.rejoin([game.b.client])
@@ -92,7 +87,6 @@ def test_motd_on_joining(game):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="NewUserMotd is not implemented, SE1-0239")
 def test_new_user_motd_for_a_first_time_player(game):
     newcomer = rig.Client(3, "Delta")
     game.configure(Motd="Welcome back", NewUserMotd="First time here?")

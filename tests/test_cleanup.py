@@ -1,4 +1,4 @@
-"""Grid cleanup: every condition of `!ess cleanup scan/list/delete`, the
+"""Grid cleanup: every condition of `!ess admin cleanup scan/list/delete`, the
 confirmation of a delete, piloted grids, logical grid groups, floating
 objects, and bad input."""
 
@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import confirm, wait_until
 from session import FRONT, offset
@@ -16,7 +15,7 @@ from session import FRONT, offset
 
 def listed(game, conditions: str) -> set[str]:
     """Names of the grids `cleanup list` reports"""
-    lines = game.a.ess(f"cleanup list {conditions}".strip()).splitlines()
+    lines = game.a.ess(f"admin cleanup list {conditions}".strip()).splitlines()
     count = int(lines[0].split()[1])
     names = {line.split(" (")[0] for line in lines[1:]}
     assert len(lines) - 1 == count, lines
@@ -113,13 +112,13 @@ ALL = {"Junk Small", "Big Station", "Pirate Skiff", "Far Junk"}
 )
 def test_conditions(game, junkyard, conditions, expected):
     assert listed(game, conditions) == expected
-    reply = game.a.ess(f"cleanup scan {conditions}".strip())
+    reply = game.a.ess(f"admin cleanup scan {conditions}".strip())
     assert reply == f"Found {len(expected)} grids matching the given conditions."
 
 
 def test_list_shows_blocks_pcu_and_id(game, junkyard):
     g = junkyard["Junk Small"]
-    line = game.a.ess("cleanup list name Small").splitlines()[1]
+    line = game.a.ess("admin cleanup list name Small").splitlines()[1]
     assert line == f"Junk Small (4 block(s), 4 PCU, entity {g.entity_id})"
 
 
@@ -151,11 +150,11 @@ def test_delete_needs_confirmation(game, junkyard):
 
 
 def test_delete_without_confirmation_deletes_nothing(game, junkyard):
-    assert game.a.ess("cleanup delete nopower").startswith(
+    assert game.a.ess("admin cleanup delete nopower").startswith(
         "This will delete 1 grid(s)."
     )
     # A different command line is a different operation
-    assert game.a.ess("cleanup delete nopower hasgridtype ship").startswith(
+    assert game.a.ess("admin cleanup delete nopower hasgridtype ship").startswith(
         "This will delete 1 grid(s)."
     )
     assert game.exists(junkyard["Junk Small"])
@@ -163,21 +162,21 @@ def test_delete_without_confirmation_deletes_nothing(game, junkyard):
 
 def test_confirmation_is_per_caller(game, junkyard):
     game.a.probe("promote", game.b.steam_id, "Admin")
-    assert game.a.ess("cleanup delete nopower").startswith("This will delete")
-    assert game.b.ess("cleanup delete nopower").startswith("This will delete")
+    assert game.a.ess("admin cleanup delete nopower").startswith("This will delete")
+    assert game.b.ess("admin cleanup delete nopower").startswith("This will delete")
     assert game.exists(junkyard["Junk Small"])
 
 
 def test_confirmation_expires(game, junkyard):
-    assert game.a.ess("cleanup delete nopower").startswith("This will delete")
+    assert game.a.ess("admin cleanup delete nopower").startswith("This will delete")
     time.sleep(31)
-    assert game.a.ess("cleanup delete nopower").startswith("This will delete")
+    assert game.a.ess("admin cleanup delete nopower").startswith("This will delete")
     assert game.exists(junkyard["Junk Small"])
 
 
 def test_delete_nothing(game, junkyard):
     assert (
-        game.a.ess("cleanup delete name ^Nothing$")
+        game.a.ess("admin cleanup delete name ^Nothing$")
         == "Found 0 grids matching the given conditions."
     )
 
@@ -220,7 +219,7 @@ def test_logical_groups_match_as_a_whole(game):
     [
         (
             "frobnicate",
-            "Unknown cleanup condition 'frobnicate'. Use !ess cleanup help.",
+            "Unknown cleanup condition 'frobnicate'. Use !ess admin cleanup help.",
         ),
         ("blockslessthan", "Cleanup condition 'blockslessthan' requires an argument."),
         (
@@ -239,11 +238,11 @@ def test_bad_conditions(game, junkyard, conditions, error):
 
 
 def test_bad_regex(game, junkyard):
-    assert game.a.ess("cleanup scan name [").startswith("Invalid regex: ")
+    assert game.a.ess("admin cleanup scan name [").startswith("Invalid regex: ")
 
 
 def test_help_lists_every_condition(game):
-    lines = game.a.ess("cleanup help").splitlines()
+    lines = game.a.ess("admin cleanup help").splitlines()
     assert lines[0] == "Cleanup conditions:"
     for name in (
         "name:",
@@ -275,7 +274,7 @@ def floats(game) -> int:
 
 
 def test_floating_objects(game):
-    assert game.a.ess("cleanup delete floatingobjects") == "Deleted 0 floating objects."
+    assert game.a.ess("admin cleanup delete floatingobjects") == "Deleted 0 floating objects."
     for i in range(3):
         game.a.probe("floating", "Stone", 10, 5.0 * i, 30.0, -30.0)
     wait_until(lambda: floats(game) == 3, 10, "three floating objects")

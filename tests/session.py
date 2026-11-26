@@ -12,12 +12,13 @@ import math
 import sys
 import threading
 import time
+from functools import cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import rig  # noqa: E402
-import world  # noqa: E402
+import rig
+import world
 
 SERVER = rig.Server()
 CLIENT_A = rig.Client(1, "Alpha")
@@ -325,15 +326,10 @@ def stop_all() -> None:
     SERVER.stop()
 
 
-_players: tuple[Player, Player] | None = None
-
-
+@cache
 def players() -> tuple[Player, Player]:
     """A and B. Their Remote APIs stay valid across client restarts."""
-    global _players
-    if _players is None:
-        _players = Player(CLIENT_A, world.PLAYER_A), Player(CLIENT_B, world.PLAYER_B)
-    return _players
+    return Player(CLIENT_A, world.PLAYER_A), Player(CLIENT_B, world.PLAYER_B)
 
 
 if __name__ == "__main__":

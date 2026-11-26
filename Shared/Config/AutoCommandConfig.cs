@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using PluginSdk.Config;
 
@@ -51,18 +52,19 @@ public enum TriggerCompare
     Equal,
 }
 
-/// <summary>Day filter for the <see cref="AutoTrigger.Scheduled"/> trigger.</summary>
+/// <summary>Day filter for the <see cref="AutoTrigger.Scheduled"/> trigger. Flags so one scheduled command can run on several days.</summary>
+[Flags]
 public enum AutoDayOfWeek
 {
     [EnumCaption("Every day")]
-    All,
-    Sunday,
-    Monday,
-    Tuesday,
-    Wednesday,
-    Thursday,
-    Friday,
-    Saturday,
+    All = 0x7F,
+    Sunday = 1 << 0,
+    Monday = 1 << 1,
+    Tuesday = 1 << 2,
+    Wednesday = 1 << 3,
+    Thursday = 1 << 4,
+    Friday = 1 << 5,
+    Saturday = 1 << 6,
 }
 
 /// <summary>What a single <see cref="CommandStep"/> does when it runs.</summary>
@@ -162,8 +164,20 @@ public struct CommandStep
 /// </summary>
 public struct AutoCommand
 {
+    public AutoCommand()
+    {
+        this = default;
+        DayOfWeek = AutoDayOfWeek.All;
+    }
+
     [
-        StructMember("Unique name. Use it with !ess runauto <name> and the RunAuto step action."),
+        StructMember("Stable id. Generated when empty; keep it when renaming the command."),
+        StructCaption
+    ]
+    public string Id { get; set; }
+
+    [
+        StructMember("Unique name. Use it with !ess admin runauto <name> and the RunAuto step action."),
         StructCaption
     ]
     public string Name { get; set; }

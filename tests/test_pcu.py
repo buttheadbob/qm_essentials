@@ -7,9 +7,8 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import wait_until
 from session import FRONT, offset
@@ -50,27 +49,25 @@ def builders(game, g: prefabs.Grid) -> dict[str, str]:
 def test_checkowner_and_checkauthor(game):
     g = mixed()
     game.spawn(g)
-    assert game.a.ess("pcu checkowner Mixed").splitlines() == [
+    assert game.a.ess("admin pcu checkowner Mixed").splitlines() == [
         "Owners at grid: Mixed",
         "   Bravo = 2 blocks",
         "   Alpha = 1 blocks",
     ]
-    lines = game.a.ess("pcu checkauthor Mixed").splitlines()
+    lines = game.a.ess("admin pcu checkauthor Mixed").splitlines()
     assert lines[0] == "Authors at grid: Mixed"
     assert re.fullmatch(r"   Bravo = \d+ PCU", lines[1]) and re.fullmatch(
         r"   Alpha = \d+ PCU", lines[2]
     ), lines
     look(game.a, g)
-    assert game.a.ess("pcu checkowner").splitlines()[0] == "Owners at grid: Mixed"
-    assert game.a.ess("pcu checkowner Zulu") == "Could not find the Grid."
+    assert game.a.ess("admin pcu checkowner").splitlines()[0] == "Owners at grid: Mixed"
+    assert game.a.ess("admin pcu checkowner Zulu") == "Could not find the Grid."
 
 
 def test_pcucount(game):
-    from test_blocks import projector_xml
-
     g = mixed()
     blueprint = prefabs.Grid("Blueprint", (0.0, 0.0, 0.0), slab=(2, 1, 1))
-    g.add("projector", (2, 1, 2), extra=projector_xml(blueprint))
+    g.add("projector", (2, 1, 2), extra=prefabs.projector_xml(blueprint))
     game.spawn(g)
     pcu = game.grid(g)["pcu"]
     look(game.b, g)
@@ -300,9 +297,9 @@ def test_transfer_by_look(game):
 def test_transfer_bad_input(game):
     game.spawn(mixed())
     assert (
-        game.a.ess("transfer")
-        == "Correct Usage is !ess transfer <playerName> [gridName]"
+        game.a.ess("admin transfer")
+        == "Correct Usage is !ess admin transfer <playerName> [gridName]"
     )
-    assert game.a.ess("transfer Zulu Mixed") == "Player not Found!"
-    assert game.a.ess("transfer Alpha Zulu") == "Could not find the Grid."
-    assert game.a.ess("transfernobody Zulu") == "Could not find the Grid."
+    assert game.a.ess("admin transfer Zulu Mixed") == "Player not Found!"
+    assert game.a.ess("admin transfer Alpha Zulu") == "Could not find the Grid."
+    assert game.a.ess("admin transfernobody Zulu") == "Could not find the Grid."

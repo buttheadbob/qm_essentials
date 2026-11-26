@@ -18,7 +18,7 @@ restart, etc. — and may run an optional **shell script** first. Between steps 
 sequence waits the step's **delay**.
 
 ```
-AutoCommand "Restart"           ← name (used by !ess runauto and RunAuto steps)
+AutoCommand "Restart"           ← name (used by !ess admin runauto and RunAuto steps)
   Trigger   = Scheduled          ← when it starts
   Interval  = 04:00:00           ← 4 AM (time of day for Scheduled)
   DayOfWeek = All
@@ -33,12 +33,16 @@ AutoCommand "Restart"           ← name (used by !ess runauto and RunAuto steps
 
 Set the `Trigger` field on each auto command.
 
+`DayOfWeek` is a flags field. `All` means every day; combine names such as
+`Tuesday, Wednesday` to run on several days. The Quasar editor shows one
+checkbox per day instead of a single-choice dropdown.
+
 | Trigger | When it runs | Relevant fields |
 |---|---|---|
-| **Disabled** | Never on its own. Still runnable via `!ess runauto <name>` or a `RunAuto` step. | — |
+| **Disabled** | Never on its own. Still runnable via `!ess admin runauto <name>` or a `RunAuto` step. | — |
 | **OnStart** | Once, when the world session becomes ready after server start. | — |
 | **Timed** | Repeatedly, every `Interval`. | `Interval` (HH:MM:SS, must be > 0) |
-| **Scheduled** | At a time of day, optionally on specific days. | `Interval` (time of day), `DayOfWeek` |
+| **Scheduled** | At a time of day, on one or more days. | `Interval` (time of day), `DayOfWeek` (flags; `All` or any combination such as `Tuesday, Wednesday`) |
 | **Vote** | When a player vote passes (see [Voting](#voting)). Not started automatically. | `TriggerRatio` (pass ratio) |
 | **PlayerCount** | While the online player count satisfies `Compare TriggerCount`. | `Compare`, `TriggerCount`, `Interval` (cooldown) |
 | **GridCount** | While the grid count satisfies `Compare TriggerCount`. | `Compare`, `TriggerCount`, `Interval` (cooldown) |
@@ -94,7 +98,7 @@ parameter. `Monospace` uses its native appearance; `Color` does not tint it.
 
 The `Command` action dispatches the line through Essentials' own command pipeline
 as the server (full permissions). **Only `!ess …` commands resolve** — the plugin
-cannot inject lines into other plugins or the host. So `!ess broadcast Hi` works,
+cannot inject lines into other plugins or the host. So `!ess admin broadcast Hi` works,
 but a bare `!cleanup` from another plugin does not. Use the structured actions
 (`Announce`, `Notify`, `Save`, `Restart`, …) for the common cases, and the
 [`!ess` admin verbs](Commands.md#auto-commands--server-control) for the rest. A
@@ -131,13 +135,13 @@ restart or stop, instead of going down instantly.
 2. Set **OnRestartSequence** / **OnShutdownSequence** (in the *Restart / Shutdown
    Sequences* section of the Auto Commands tab) to that command's name.
 
-Now `!ess restart` runs the named countdown, and its final `Restart` step takes
-the server down. `!ess stop` works the same way with `OnShutdownSequence`.
+Now `!ess admin restart` runs the named countdown, and its final `Restart` step takes
+the server down. `!ess admin stop` works the same way with `OnShutdownSequence`.
 
-- `!ess restart now` / `!ess stop now` skips the sequence and acts immediately.
+- `!ess admin restart now` / `!ess admin stop now` skips the sequence and acts immediately.
 - When **no** sequence is configured, both commands act immediately.
 - To avoid a loop, the final step uses the structured `Restart`/`Stop` action (or
-  `!ess restart now`). A plain `!ess restart` issued **from inside a sequence**
+  `!ess admin restart now`). A plain `!ess admin restart` issued **from inside a sequence**
   always restarts immediately, so it is also safe.
 
 ## Voting
@@ -160,14 +164,14 @@ server lifecycle. See [Commands.md](Commands.md) for the full reference.
 
 | Command | Purpose |
 |---|---|
-| `!ess runauto <name>` | Start an auto command now, regardless of its trigger. |
-| `!ess cancelauto <name>` | Cancel running instances of an auto command. |
-| `!ess listauto` | List configured and running auto commands. |
-| `!ess say <message>` | Broadcast a plain chat message to all players. |
-| `!ess broadcast <message>` | Broadcast a highlighted chat message. |
-| `!ess notify <message> [ms] [font]` | Show a HUD notification to all players. |
-| `!ess save` / `!ess reload` | Save the world / save and reload the dedicated config. |
-| `!ess restart [now]` / `!ess stop [now]` | Restart / stop, via the configured sequence or immediately. |
+| `!ess admin runauto <name>` | Start an auto command now, regardless of its trigger. |
+| `!ess admin cancelauto <name>` | Cancel running instances of an auto command. |
+| `!ess admin listauto` | List configured and running auto commands. |
+| `!ess admin say <message>` | Broadcast a plain chat message to all players. |
+| `!ess admin broadcast <message>` | Broadcast a highlighted chat message. |
+| `!ess admin notify <message> [ms] [font]` | Show a HUD notification to all players. |
+| `!ess admin save` / `!ess admin reload` | Save the world / save and reload the dedicated config. |
+| `!ess admin restart [now]` / `!ess admin stop [now]` | Restart / stop, via the configured sequence or immediately. |
 | `!ess vote <name>` / `yes` / `no` / `list` | Player voting. |
 
 ## Examples
@@ -196,7 +200,7 @@ Steps:
   Action=Restart
 ```
 
-Point **OnRestartSequence** at `Nightly Restart` to reuse it for `!ess restart`.
+Point **OnRestartSequence** at `Nightly Restart` to reuse it for `!ess admin restart`.
 
 ### Cleanup when simulation drops (SimSpeed → RunAuto)
 
@@ -228,11 +232,12 @@ The model maps almost one-to-one. The main differences:
   commands (`!cleanup`, `!voxels`, and similar) won't resolve. Replace common
   ones with structured actions (`Announce`, `Notify`, `Save`, `Restart`, `Stop`)
   or this plugin's `!ess` commands.
-- `!admin runauto "X"` → `!ess runauto X`, or a `RunAuto` step with `Command=X`.
+- Command lines use the same `!ess` / `!ess admin` namespace as chat. A
+  `RunAuto` step names another auto command, for example `Command = X`.
 - `!say` / `!broadcast` / `!notify` → the `Announce` / `Notify` actions, or
-  `!ess say` / `!ess broadcast` / `!ess notify`.
-- `!restart` / `!stop` → the `Restart` / `Stop` actions, or `!ess restart` / `!ess
-  stop` (configured as the restart/shutdown sequence).
+  `!ess admin say` / `!ess admin broadcast` / `!ess admin notify`.
+- `!restart` / `!stop` → the `Restart` / `Stop` actions, or `!ess admin restart` /
+  `!ess admin stop` (configured as the restart/shutdown sequence).
 - Older XML config files do **not** auto-import when their root model differs;
   re-create the sequences in the Auto Commands tab.
 

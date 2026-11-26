@@ -6,11 +6,11 @@ Requires Python 3.12 or newer.
 
 import os
 import re
+import sys
 import uuid
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from pathlib import Path
-import sys
-from typing import Iterator, Tuple
 
 if sys.platform == "win32":
     import winreg
@@ -56,9 +56,7 @@ def _generate_guid() -> str:
 
 
 def _replace_text_in_file(replacements: dict[str, str], path: str) -> None:
-    is_project = (
-        path.endswith(".sln") or path.endswith(".csproj") or path.endswith(".shproj")
-    )
+    is_project = path.endswith((".sln", ".csproj", ".shproj"))
     encoding = "utf-8-sig" if is_project else "utf-8"
 
     with open(path, "rt", encoding=encoding) as f:
@@ -114,7 +112,7 @@ def _rename_project(name: str) -> None:
         "C5784FE0-CF0A-4870-9DEF-7BEA8B64C01A": _generate_guid().upper(),
     }
 
-    def iter_paths() -> Iterator[Tuple[str, str]]:
+    def iter_paths() -> Iterator[tuple[str, str]]:
         print("Solution:")
         for filename in (
             f"{TEMPLATE_NAME}.sln",

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import time
 
-
 import prefabs
 import world
 from conftest import wait_until
@@ -31,7 +30,7 @@ def test_home_round_trip(game):
     # Sorted by the culture rules of the server, not by code points
     assert game.b.ess("home list") == "List of homes: base, Mine"
     text = saved_homes(game)
-    assert f'SteamId="{game.b.steam_id}"' in text and 'Name="base"' in text
+    assert f'SteamId="{game.b.steam_id}"' in text and '<HomeLocation Name="base"' in text
 
     game.b.teleport(offset(spot, 200.0, 50.0, -100.0))
     assert game.b.ess("home goto BASE") == "Teleported to 'BASE'."
@@ -39,7 +38,7 @@ def test_home_round_trip(game):
 
     assert game.b.ess("home del base") == "Home successfully removed."
     assert game.b.ess("home list") == "List of homes: Mine"
-    assert 'Name="base"' not in saved_homes(game)
+    assert '<HomeLocation Name="base"' not in saved_homes(game)
 
 
 def test_home_bad_input(game):
@@ -180,5 +179,5 @@ def test_info_cannot_shadow_reserved_names(game):
 
 def test_registered_commands_take_precedence(game):
     game.configure(InfoCommands=[info("fixship", ChatResponse="Info about fixship")])
-    reply = game.b.command("!fixship", senders={"fixship", "Essentials"})
+    reply = game.b.command("!ess fixship", senders={"fixship", "Essentials"})
     assert "Info about fixship" not in reply, reply

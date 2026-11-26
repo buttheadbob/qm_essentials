@@ -4,9 +4,11 @@ using System.Linq;
 using ObjectBuilders.SafeZone;
 using Sandbox.Common.ObjectBuilders;
 using Sandbox.Game.Entities;
+using Sandbox.Game.Entities.Cube;
 using Sandbox.Game.World;
 using Sandbox.ModAPI;
 using ServerPlugin;
+using ServerPlugin.PcuTransfer;
 using VRage.Game;
 using VRage.Game.Entity;
 using VRage.Game.ModAPI;
@@ -20,22 +22,22 @@ namespace ServerPlugin.ShipFixer;
 
 public sealed class ShipFixerCore
 {
-    public ShipFixerResult FixShip(IMyCharacter character, long playerId)
+    public ShipFixerResult FixShip(IMyCharacter character, long playerId, long transferToIdentityId = 0, bool force = false)
     {
         List<MyCubeGrid> groups = FindLookAtGridGroup(character, playerId, out _);
-        return FixGroups(groups, playerId);
+        return FixGroups(groups, playerId, transferToIdentityId, force);
     }
 
-    public ShipFixerResult FixShip(long playerId, string gridName)
+    public ShipFixerResult FixShip(long playerId, string gridName, long transferToIdentityId = 0, bool force = false)
     {
         List<MyCubeGrid> groups = FindGridGroupsForPlayer(gridName, playerId, out _);
-        return FixGroups(groups, playerId);
+        return FixGroups(groups, playerId, transferToIdentityId, force);
     }
 
-    public ShipFixerResult FixShip(long playerId, long gridId, string gridName = "nogrid")
+    public ShipFixerResult FixShip(long playerId, long gridId, string gridName = "nogrid", long transferToIdentityId = 0, bool force = false)
     {
         List<MyCubeGrid> groups = FindGridGroupsForPlayer(gridName, playerId, out _, gridId);
-        return FixGroups(groups, playerId);
+        return FixGroups(groups, playerId, transferToIdentityId, force);
     }
 
     public static ShipFixerResult CheckGroups(
@@ -152,9 +154,8 @@ public sealed class ShipFixerCore
         if (!gridOccupied)
             return ShipFixerResult.OK;
 
-        return Plugin.Instance.Config.ShipFixerEjectPlayers
-            ? ShipFixerResult.OK
-            : ShipFixerResult.GridOccupied;
+        // Pilots were ejected above; the fix always goes ahead.
+        return ShipFixerResult.OK;
     }
 
     public static List<MyCubeGrid> FindLookAtGridGroup(
@@ -330,7 +331,12 @@ public sealed class ShipFixerCore
         };
     }
 
-    private static ShipFixerResult FixGroups(List<MyCubeGrid> groups, long playerId)
+    private static ShipFixerResult FixGroups(
+        List<MyCubeGrid> groups,
+        long playerId,
+        long transferToIdentityId = 0,
+        bool force = false
+    )
     {
         if (groups.Count == 0)
             return ShipFixerResult.GridNotFound;
@@ -339,26 +345,59 @@ public sealed class ShipFixerCore
             groups,
             out List<MyCubeGrid> group,
             playerId,
-            Plugin.Instance.Config.ShipFixerEjectPlayers
+            ejectPlayers: true
         );
         if (result != ShipFixerResult.OK)
             return result;
 
         MyIdentity executingPlayer =
             playerId == 0 ? null : MySession.Static.Players.TryGetIdentity(playerId);
-        return FixGroup(group, executingPlayer);
+        return FixGroup(group, executingPlayer, transferToIdentityId, force);
     }
 
-    private static ShipFixerResult FixGroup(List<MyCubeGrid> grids, MyIdentity executingPlayer)
+    private static ShipFixerResult FixGroup(
+        List<MyCubeGrid> grids,
+        MyIdentity executingPlayer,
+        long transferToIdentityId = 0,
+        bool force = false
+    )
     {
+        if (
+            transferToIdentityId != 0
+            && !force
+            && Plugin.Instance.PluginConfig.ShipFixerTransferRequiresPcu
+        )
+        {
+            MyIdentity target = MySession.Static.Players.TryGetIdentity(transferToIdentityId);
+            if (target == null)
+                return ShipFixerResult.GridNotFound;
+
+            List<MySlimBlock> blocks = new List<MySlimBlock>();
+            foreach (MyCubeGrid grid in grids)
+                blocks.AddRange(grid.GetBlocks());
+
+            LimitCheckResponse limits = new VanillaLimitsChecker().CheckLimits(blocks, target);
+            if (!limits.PcuFine || !limits.BlockLimitFine || !limits.TypeLimitsFine)
+                return ShipFixerResult.TransferLimitsExceeded;
+        }
+
         string playerName = executingPlayer?.DisplayName ?? "Server";
         var objectBuilders = new List<MyObjectBuilder_CubeGrid>();
         var safeZones = new ShipFixerSafeZones();
         List<MyCubeGrid> gridsToClose = new List<MyCubeGrid>();
+        double speedThreshold = Plugin.Instance.PluginConfig.ShipFixerSpeedThresholdMps;
+        bool moving = false;
 
         foreach (MyCubeGrid grid in grids)
         {
             gridsToClose.Add(grid);
+            if (
+                !grid.IsStatic
+                && speedThreshold > 0
+                && (grid.Physics?.LinearVelocity.Length() ?? 0) > speedThreshold
+            )
+                moving = true;
+
             grid.Physics?.ClearSpeed();
 
             var gridBuilder = (MyObjectBuilder_CubeGrid)grid.GetObjectBuilder(true);
@@ -381,6 +420,12 @@ public sealed class ShipFixerCore
             objectBuilders.Add(gridBuilder);
         }
 
+        if (moving && !Plugin.Instance.PluginConfig.ShipFixerAlwaysRespawnInPlace)
+            ShiftForSafeSpawn(grids, gridsToClose, objectBuilders, safeZones);
+
+        if (transferToIdentityId != 0)
+            TransferOwnership(objectBuilders, transferToIdentityId);
+
         foreach (MyCubeGrid grid in gridsToClose)
         {
             Plugin.Instance.Log.Warning(
@@ -393,10 +438,133 @@ public sealed class ShipFixerCore
         return ShipFixerResult.ShipFixed;
     }
 
+    private static void TransferOwnership(
+        List<MyObjectBuilder_CubeGrid> objectBuilders,
+        long identityId
+    )
+    {
+        foreach (MyObjectBuilder_CubeGrid grid in objectBuilders)
+        {
+            foreach (MyObjectBuilder_CubeBlock block in grid.CubeBlocks)
+            {
+                block.Owner = identityId;
+                block.BuiltBy = identityId;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A ship that was moving when it was fixed can overlap whatever it was
+    /// moving into. Keep its position when that spot is free; otherwise move the
+    /// whole group to the first free ring around it. The whole group moves by one
+    /// offset, so its grids keep their relative positions.
+    /// </summary>
+    private static void ShiftForSafeSpawn(
+        List<MyCubeGrid> grids,
+        List<MyCubeGrid> closing,
+        List<MyObjectBuilder_CubeGrid> objectBuilders,
+        ShipFixerSafeZones safeZones
+    )
+    {
+        if (grids.Count == 0)
+            return;
+
+        try
+        {
+            Vector3D anchor = grids[0].PositionComp.GetPosition();
+            double radius = 0;
+            foreach (MyCubeGrid grid in grids)
+                radius = Math.Max(radius, grid.PositionComp.WorldVolume.Radius);
+
+            if (IsAreaFree(anchor, radius, closing))
+                return;
+
+            double search = Math.Max(100, Plugin.Instance.PluginConfig.ShipFixerSafeSearchRadius);
+            Vector3D[] directions =
+            {
+                Vector3D.UnitX,
+                -Vector3D.UnitX,
+                Vector3D.UnitY,
+                -Vector3D.UnitY,
+                Vector3D.UnitZ,
+                -Vector3D.UnitZ,
+            };
+
+            for (int ring = 1; ring <= 4; ring++)
+            {
+                double distance = search * ring / 4.0;
+                foreach (Vector3D direction in directions)
+                {
+                    Vector3D candidate = anchor + direction * distance;
+                    if (!IsAreaFree(candidate, radius, closing))
+                        continue;
+
+                    ShiftBuilders(objectBuilders, candidate - anchor);
+                    safeZones.Shift(candidate - anchor);
+                    Plugin.Instance.Log.Info(
+                        "Ship fixer moved a moving grid group {0:F0} m to a free spot.",
+                        distance
+                    );
+                    return;
+                }
+            }
+
+            Plugin.Instance.Log.Warning(
+                "Ship fixer found no free spot within {0:F0} m; the grid group keeps its position.",
+                search
+            );
+        }
+        catch (Exception e)
+        {
+            Plugin.Instance.Log.Warning(e, "Ship fixer safe spawn search failed");
+        }
+    }
+
+    private static bool IsAreaFree(
+        Vector3D position,
+        double radius,
+        List<MyCubeGrid> closing
+    )
+    {
+        foreach (VRage.Game.Entity.MyEntity entity in MyEntities.GetEntities())
+        {
+            if (entity is not MyCubeGrid other || other.MarkedForClose || closing.Contains(other))
+                continue;
+
+            double distance = Vector3D.Distance(position, other.PositionComp.GetPosition());
+            if (distance < radius + other.PositionComp.WorldVolume.Radius)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static void ShiftBuilders(
+        List<MyObjectBuilder_CubeGrid> objectBuilders,
+        Vector3D offset
+    )
+    {
+        foreach (MyObjectBuilder_CubeGrid grid in objectBuilders)
+        {
+            if (grid.PositionAndOrientation is not { } position)
+                continue;
+
+            grid.PositionAndOrientation = new VRage.MyPositionAndOrientation(
+                position.Position + offset,
+                position.Forward,
+                position.Up
+            );
+        }
+    }
+
     private static void AddPhysicalGroup(MyCubeGrid grid, List<MyCubeGrid> output)
     {
         List<IMyCubeGrid> grids = new List<IMyCubeGrid>();
-        MyAPIGateway.GridGroups.GetGroup(grid, GridLinkTypeEnum.Physical, grids);
+        // Logical links include connector-docked grids; physical links do not.
+        GridLinkTypeEnum link = Plugin.Instance.PluginConfig.ShipFixerIncludeConnectorDocked
+            ? GridLinkTypeEnum.Logical
+            : GridLinkTypeEnum.Physical;
+        MyAPIGateway.GridGroups.GetGroup(grid, link, grids);
 
         foreach (IMyCubeGrid item in grids)
         {

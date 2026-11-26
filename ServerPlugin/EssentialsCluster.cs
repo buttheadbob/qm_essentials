@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using PluginSdk.Clustering;
 using PluginSdk.Storage;
+using ServerPlugin.Features.Core;
 
 namespace ServerPlugin;
 
@@ -10,7 +11,7 @@ namespace ServerPlugin;
 // and in a cluster build without them, there is no client and the callers keep the local view.
 internal static class EssentialsCluster
 {
-    private const string PluginId = "DF09925B-6D53-41F2-899C-CA6214B5DD6F";
+    private static string PluginId => ServerIdentity.ClusterPluginId;
 
     private static PluginClusterClient client;
 

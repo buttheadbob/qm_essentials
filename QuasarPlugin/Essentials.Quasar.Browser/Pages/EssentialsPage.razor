@@ -1,0 +1,2446 @@
+@namespace EssentialsQuasar.Pages
+@using System.Globalization
+@using System.Text
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using EssentialsQuasar.Ui
+@using EssentialsQuasar.Browser
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = "CanEditConfigs")]
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="ess-app" @onkeydown="OnAppKeyDown">
+    @if (_busy)
+    {
+        <div class="ess-progress" role="progressbar" aria-label="Working"></div>
+    }
+
+    <header class="ess-hero">
+        <div class="ess-hero-main">
+            <div class="ess-brand">
+                <span class="ess-brand-mark"><EssentialsIcon Name="spark" Size="24" /></span>
+                <div>
+                    <div class="ess-eyebrow">
+                        Quasar plugin
+                        @if (EssentialsIdentity.IsTestIdentity)
+                        {
+                            <span class="ess-test-badge">Test build</span>
+                        }
+                    </div>
+                    <h1 class="ess-title">@EssentialsIdentity.DisplayName</h1>
+                    <p class="ess-subtitle">Server quality-of-life, one console.</p>
+                </div>
+            </div>
+            <div class="ess-hero-actions">
+                <button type="button" class="ess-btn ess-btn-primary" @onclick="RefreshAsync"
+                        disabled="@(_busy || _serverId is null)"
+                        title="Reload the selected server's Essentials state">
+                    <EssentialsIcon Name="refresh" /> Refresh server
+                </button>
+                <button type="button" class="ess-btn" @onclick="ReloadServersAsync" disabled="@_busy"
+                        title="Find Quasar servers connected to this host">
+                    <EssentialsIcon Name="search" /> Find servers
+                </button>
+            </div>
+        </div>
+
+        <div class="ess-server-row">
+            <div class="ess-server-picker">
+                <button type="button" class="ess-server-trigger" @onclick="ToggleServerMenu"
+                        disabled="@_busy" aria-haspopup="listbox" aria-expanded="@_serverMenuOpen">
+                    <span class="ess-status-dot @StatusTone"></span>
+                    <span class="ess-server-copy">
+                        <span class="ess-server-label">Server</span>
+                        <strong>@SelectedServerName</strong>
+                    </span>
+                    <EssentialsIcon Name="chevron" Class="ess-server-chevron" />
+                </button>
+
+                @if (_serverMenuOpen)
+                {
+                    <div class="ess-server-menu-backdrop" @onclick="CloseServerMenu"></div>
+                    <div class="ess-server-menu" role="group" aria-label="Servers">
+                        @if (_servers.Count == 0)
+                        {
+                            <div class="ess-server-menu-empty">
+                                No connected servers found yet. Use <strong>Find servers</strong>.
+                            </div>
+                        }
+                        else
+                        {
+                            @foreach (ServerInfoDto server in _servers)
+                            {
+                                <button type="button"
+                                        class="ess-server-option @(server.ServerId == _serverId ? "is-active" : "")"
+                                        aria-pressed="@(server.ServerId == _serverId)"
+                                        disabled="@_busy"
+                                        @onclick="() => SelectServerAsync(server.ServerId)">
+                                    <span class="ess-status-dot @(server.ServerId == _serverId ? StatusTone : "ess-dot-muted")"></span>
+                                    <span class="ess-server-option-copy">
+                                        <strong>@server.DisplayName</strong>
+                                        <small>@ServerMeta(server)</small>
+                                    </span>
+                                    @if (server.ServerId == _serverId)
+                                    {
+                                        <EssentialsIcon Name="check" />
+                                    }
+                                </button>
+                            }
+                        }
+                        <div class="ess-server-menu-footer">
+                            <button type="button" class="ess-btn ess-btn-sm" @onclick="ReloadServersAsync"
+                                    disabled="@_busy">
+                                <EssentialsIcon Name="search" /> Find servers
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+            <span class="ess-last-updated">
+                <EssentialsIcon Name="clock" Size="14" /> @LastUpdatedText
+            </span>
+            @if (_servers.Count > 0)
+            {
+                <span class="ess-pill ess-pill-muted">@_servers.Count server@(_servers.Count == 1 ? "" : "s")</span>
+            }
+            @if (_status is not null)
+            {
+                <span class="ess-pill @StatusPillTone">
+                    <span class="ess-status-dot @StatusTone"></span>@StatusText
+                </span>
+            }
+        </div>
+    </header>
+
+    @if (HasAlerts)
+    {
+        <div class="ess-alert-stack" aria-live="polite">
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="ess-alert ess-alert-error" role="alert">
+                    <EssentialsIcon Name="alert" />
+                    <div class="ess-alert-copy">
+                        <strong>Something went wrong</strong>
+                        <span>@_error</span>
+                    </div>
+                    <button type="button" class="ess-icon-btn" @onclick="DismissError" aria-label="Dismiss error">
+                        <EssentialsIcon Name="x" />
+                    </button>
+                </div>
+            }
+            @if (!string.IsNullOrEmpty(_notice))
+            {
+                <div class="ess-alert ess-alert-success" role="status">
+                    <EssentialsIcon Name="check" />
+                    <div class="ess-alert-copy">
+                        <strong>Done</strong>
+                        <span>@_notice</span>
+                    </div>
+                    <button type="button" class="ess-icon-btn" @onclick="DismissNotice" aria-label="Dismiss notice">
+                        <EssentialsIcon Name="x" />
+                    </button>
+                </div>
+            }
+            @if (!string.IsNullOrEmpty(_profilesWarning))
+            {
+                <div class="ess-alert ess-alert-warning" role="status">
+                    <EssentialsIcon Name="alert" />
+                    <div class="ess-alert-copy">
+                        <strong>Profiles</strong>
+                        <span>@_profilesWarning</span>
+                    </div>
+                    <button type="button" class="ess-icon-btn" @onclick="DismissProfilesWarning" aria-label="Dismiss profiles warning">
+                        <EssentialsIcon Name="x" />
+                    </button>
+                </div>
+            }
+            @if (!string.IsNullOrEmpty(_homesWarning))
+            {
+                <div class="ess-alert ess-alert-warning" role="status">
+                    <EssentialsIcon Name="alert" />
+                    <div class="ess-alert-copy">
+                        <strong>Homes</strong>
+                        <span>@_homesWarning</span>
+                    </div>
+                    <button type="button" class="ess-icon-btn" @onclick="DismissHomesWarning" aria-label="Dismiss homes warning">
+                        <EssentialsIcon Name="x" />
+                    </button>
+                </div>
+            }
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(_configProblems))
+    {
+        <pre class="ess-pre" aria-label="Configuration problems">@_configProblems</pre>
+    }
+
+    @if (_serverId is null)
+    {
+        <section class="ess-empty-hero">
+            <span class="ess-empty-art"><EssentialsIcon Name="server" Size="34" /></span>
+            @if (_servers.Count == 0)
+            {
+                <h2>No servers found</h2>
+                <p>Start a Quasar server, then find it here. Its profile must include the Essentials companion plugin.</p>
+                <button type="button" class="ess-btn ess-btn-primary" @onclick="ReloadServersAsync" disabled="@_busy">
+                    <EssentialsIcon Name="search" /> Find servers
+                </button>
+            }
+            else
+            {
+                <h2>Choose a server</h2>
+                <p>Select a server to load its Essentials state, configuration and player data.</p>
+                <button type="button" class="ess-btn ess-btn-primary" @onclick="ToggleServerMenu">
+                    <EssentialsIcon Name="chevron" /> Choose a server
+                </button>
+            }
+        </section>
+    }
+    else if (_status is null)
+    {
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <section class="ess-empty-hero">
+                <span class="ess-empty-art"><EssentialsIcon Name="alert" Size="34" /></span>
+                <h2>Could not load this server</h2>
+                <p>@_error</p>
+                <button type="button" class="ess-btn ess-btn-primary" @onclick="RefreshAsync">
+                    <EssentialsIcon Name="refresh" /> Retry
+                </button>
+            </section>
+        }
+        else
+        {
+            <section class="ess-skeleton-grid" aria-label="Loading Essentials state">
+                <div class="ess-skeleton ess-skeleton-card"></div>
+                <div class="ess-skeleton ess-skeleton-card"></div>
+                <div class="ess-skeleton ess-skeleton-card"></div>
+                <div class="ess-skeleton ess-skeleton-card"></div>
+                <div class="ess-skeleton ess-skeleton-wide"></div>
+            </section>
+        }
+    }
+    else
+    {
+        <section class="ess-summary" aria-label="Server summary">
+            <button type="button" class="ess-summary-card @SummaryTone" @onclick='() => SelectTab("Status")'>
+                <span class="ess-summary-icon"><EssentialsIcon Name="shield" /></span>
+                <span class="ess-summary-copy">
+                    <span>Plugin</span>
+                    <strong>@(_status.Enabled ? "Enabled" : "Disabled")</strong>
+                    <small>v@_status.Version</small>
+                </span>
+            </button>
+            <button type="button" class="ess-summary-card @(_status.WorldLoaded ? "ess-tone-ok" : "ess-tone-warn")"
+                    @onclick='() => SelectTab("Status")'>
+                <span class="ess-summary-icon"><EssentialsIcon Name="activity" /></span>
+                <span class="ess-summary-copy">
+                    <span>World</span>
+                    <strong>@(_status.WorldLoaded ? "Loaded" : "No world")</strong>
+                    <small>@_status.SessionName</small>
+                </span>
+            </button>
+            <button type="button" class="ess-summary-card @(_status.PendingLogs > 0 ? "ess-tone-warn" : "ess-tone-neutral")"
+                    @onclick='() => SelectTab("Logs")'>
+                <span class="ess-summary-icon"><EssentialsIcon Name="list" /></span>
+                <span class="ess-summary-copy">
+                    <span>Pending logs</span>
+                    <strong>@_status.PendingLogs</strong>
+                    <small>Buffered entries</small>
+                </span>
+            </button>
+            <button type="button" class="ess-summary-card ess-tone-neutral" @onclick='() => SelectTab("Homes")'>
+                <span class="ess-summary-icon"><EssentialsIcon Name="home" /></span>
+                <span class="ess-summary-copy">
+                    <span>Central homes</span>
+                    <strong>@_centralHomeCount</strong>
+                    <small>@_centralDeletedCount delete marker(s)</small>
+                </span>
+            </button>
+            <button type="button" class="ess-summary-card @(_configDirty ? "ess-tone-warn" : "ess-tone-ok")"
+                    @onclick='() => SelectTab("Config")'>
+                <span class="ess-summary-icon"><EssentialsIcon Name="sliders" /></span>
+                <span class="ess-summary-copy">
+                    <span>Config</span>
+                    <strong>@(_configDirty ? "Unsaved changes" : "In sync")</strong>
+                    <small>@(_schema?.Options.Count ?? 0) settings</small>
+                </span>
+            </button>
+        </section>
+
+        <nav class="ess-tabs" aria-label="Essentials sections">
+            @foreach (var tab in Tabs)
+            {
+                <button type="button"
+                        id="ess-tab-@tab.Name.ToLowerInvariant()"
+                        aria-current="@(tab.Name == _tab ? "page" : null)"
+                        class="ess-tab @(tab.Name == _tab ? "is-active" : "")"
+                        @onclick="() => SelectTab(tab.Name)">
+                    <EssentialsIcon Name="@tab.Icon" />
+                    <span>@tab.Name</span>
+                    @if (!string.IsNullOrEmpty(TabBadge(tab.Name)))
+                    {
+                        <span class="ess-tab-badge">@TabBadge(tab.Name)</span>
+                    }
+                </button>
+            }
+        </nav>
+
+        <section class="ess-tab-panel" aria-label="@_tab">
+            @if (_tab == "Config")
+            {
+                <section class="ess-panel">
+                    <div class="ess-panel-head">
+                        <div>
+                            <h2>Configuration</h2>
+                            <p>Edit the Essentials config for @SelectedServerName. Changes apply when you save.</p>
+                        </div>
+                        <span class="ess-state @(_configDirty ? "ess-state-warn" : "ess-state-ok")">
+                            @(_configDirty ? "Unsaved changes" : "In sync")
+                        </span>
+                    </div>
+
+                    <div class="ess-hint-banner">
+                        <EssentialsIcon Name="info" Size="16" />
+                        <span>Use the section list to jump. Lists have an <strong>Add</strong> button and dropdowns show the valid choices. Nothing is saved until you click <strong>Apply changes</strong>.</span>
+                    </div>
+
+                    <div class="ess-config-toolbar">
+                        <label class="ess-search-field">
+                            <EssentialsIcon Name="search" />
+                            <input class="ess-input" placeholder="Search settings"
+                                   value="@_configSearch" @oninput="OnConfigSearchChanged"
+                                   aria-label="Search settings" />
+                        </label>
+                        <div class="ess-actions">
+                            <button type="button" class="ess-btn ess-btn-primary" @onclick="ApplyConfigAsync"
+                                    disabled="@_busy">
+                                <EssentialsIcon Name="check" /> Apply changes
+                            </button>
+                            <button type="button" class="ess-btn" @onclick="CheckConfigAsync" disabled="@_busy"
+                                    title="Validate the configuration currently saved on the server, not unsaved editor changes">
+                                <EssentialsIcon Name="shield" /> Validate saved config
+                            </button>
+                            <button type="button" class="ess-btn" @onclick="ResetConfig"
+                                    disabled="@(_busy || !_configDirty)">
+                                Reset
+                            </button>
+                            <button type="button" class="ess-btn" @onclick="RefreshAsync" disabled="@_busy">
+                                <EssentialsIcon Name="refresh" /> Reload
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="ess-profile-bar">
+                        <div class="ess-profile-intro">
+                            <EssentialsIcon Name="database" />
+                            <div>
+                                <strong>Config profiles</strong>
+                                <small>Save the current editor state, or load one into the editor.</small>
+                            </div>
+                        </div>
+                        <label class="ess-inline-field">
+                            <span>Profile</span>
+                            <select class="ess-input ess-select" value="@_profileName"
+                                    @onchange="OnProfileChanged">
+                                <option value="">Choose a profile…</option>
+                                @foreach (string profile in _profiles)
+                                {
+                                    <option value="@profile" selected="@(profile == _profileName)">@profile</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="ess-inline-field">
+                            <span>Save as</span>
+                            <input class="ess-input" value="@_profileName" @onchange="OnProfileNameChanged"
+                                   placeholder="Profile name" />
+                        </label>
+                        <div class="ess-actions">
+                            <button type="button" class="ess-btn" @onclick="SaveProfileAsync" disabled="@_busy">
+                                <EssentialsIcon Name="database" /> Save profile
+                            </button>
+                            <button type="button" class="ess-btn" @onclick="LoadProfileAsync"
+                                    disabled="@(_busy || string.IsNullOrWhiteSpace(_profileName))">
+                                Load
+                            </button>
+                            <button type="button" class="ess-btn ess-btn-danger" @onclick="DeleteProfileAsync"
+                                    disabled="@(_busy || string.IsNullOrWhiteSpace(_profileName))">
+                                <EssentialsIcon Name="trash" /> Delete
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (_schema is null)
+                    {
+                        <div class="ess-empty">
+                            <EssentialsIcon Name="sliders" Size="26" />
+                            <strong>Loading configuration…</strong>
+                            <span>The schema arrives with the server state.</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ess-config-layout">
+                            <nav class="ess-config-nav" aria-label="Configuration sections">
+                                @foreach (TabDto schemaTab in _schema.Tabs)
+                                {
+                                    List<SectionDto> navSections = _schema.Sections
+                                        .Where(section => string.Equals(section.Tab, schemaTab.Id, StringComparison.OrdinalIgnoreCase))
+                                        .Where(section => _schema.OptionsFor(section.Id).Any(OptionMatches))
+                                        .ToList();
+                                    @if (navSections.Count > 0)
+                                    {
+                                        <strong>@schemaTab.Label</strong>
+                                        @foreach (SectionDto section in navSections)
+                                        {
+                                            <button type="button"
+                                                    class="ess-config-link @(_activeConfigSection == section.Id ? "is-active" : "")"
+                                                    @onclick="() => ScrollToSectionAsync(section.Id)">
+                                                @section.Label
+                                            </button>
+                                        }
+                                    }
+                                }
+                            </nav>
+
+                            <div class="ess-config-body">
+                                @foreach (TabDto schemaTab in _schema.Tabs)
+                                {
+                                    List<SectionDto> sections = _schema.Sections
+                                        .Where(section => string.Equals(section.Tab, schemaTab.Id, StringComparison.OrdinalIgnoreCase))
+                                        .Where(section => _schema.OptionsFor(section.Id).Any(OptionMatches))
+                                        .ToList();
+                                    @if (sections.Count == 0)
+                                    {
+                                        continue;
+                                    }
+
+                                    <div class="ess-section-heading">
+                                        <h2>@schemaTab.Label</h2>
+                                    </div>
+                                    @foreach (SectionDto section in sections)
+                                    {
+                                        List<OptionDto> options = _schema.OptionsFor(section.Id).Where(OptionMatches).ToList();
+                                        <section class="ess-card ess-settings-card" id="ess-section-@section.Id">
+                                            <div class="ess-settings-head">
+                                                <h3>@section.Label</h3>
+                                                <span class="ess-count">@options.Count</span>
+                                            </div>
+                                            <div class="ess-settings-grid">
+                                                @foreach (OptionDto option in options)
+                                                {
+                                                    <OptionEditor Option="option"
+                                                                  Value="@Get(option.Name)"
+                                                                  ValueChanged="value => Set(option.Name, value)"
+                                                                  Disabled="@_busy" />
+                                                }
+                                            </div>
+                                        </section>
+                                    }
+                                }
+
+                                @if (!_schema.Tabs.Any(schemaTab => _schema.Sections
+                                        .Where(section => string.Equals(section.Tab, schemaTab.Id, StringComparison.OrdinalIgnoreCase))
+                                        .Any(section => _schema.OptionsFor(section.Id).Any(OptionMatches))))
+                                {
+                                    <div class="ess-empty">
+                                        <EssentialsIcon Name="search" Size="26" />
+                                        <strong>No settings match “@_configSearch”</strong>
+                                        <span>Try a different search, or clear the field.</span>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </section>
+            }
+            else if (_tab == "Automation")
+            {
+                <section class="ess-panel">
+                    <div class="ess-panel-head">
+                        <div>
+                            <h2>Automation</h2>
+                            <p>The same snapshot the chat and Discord use: triggers, schedules, runs and blocked reasons.</p>
+                        </div>
+                        <button type="button" class="ess-btn" @onclick="LoadAutomationAsync" disabled="@_busy">
+                            <EssentialsIcon Name="refresh" /> Refresh snapshot
+                        </button>
+                    </div>
+
+                    @if (_automation is null)
+                    {
+                        <div class="ess-empty">
+                            <EssentialsIcon Name="play" Size="26" />
+                            <strong>No snapshot loaded yet</strong>
+                            <span>Refresh to read the auto-command state.</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ess-toolbar">
+                            <label class="ess-search-field">
+                                <EssentialsIcon Name="search" />
+                                <input class="ess-input" placeholder="Filter commands"
+                                       value="@_automationFilter" @oninput="OnAutomationFilterChanged"
+                                       aria-label="Filter automation commands" />
+                            </label>
+                            <span class="ess-pill ess-pill-muted">
+                                @FilteredAutomationCommands.Count() command(s)
+                            </span>
+                        </div>
+
+                        @if (!FilteredAutomationCommands.Any())
+                        {
+                            <div class="ess-empty">
+                                <EssentialsIcon Name="filter" Size="26" />
+                                <strong>No commands match this filter</strong>
+                                <span>Clear the filter to see every command.</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="ess-table-wrap">
+                                <table class="ess-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Name</th>
+                                            <th>Trigger</th>
+                                            <th>Steps</th>
+                                            <th>Running</th>
+                                            <th>Next</th>
+                                            <th>Last</th>
+                                            <th>Problem</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (AutomationCommandDto command in FilteredAutomationCommands)
+                                        {
+                                            <tr>
+                                                <td><strong>@command.Name</strong></td>
+                                                <td><span class="ess-pill ess-pill-muted">@command.Trigger</span></td>
+                                                <td>@command.StepCount</td>
+                                                <td>
+                                                    <span class="ess-pill @(command.RunningCount > 0 ? "ess-pill-ok" : "ess-pill-muted")">
+                                                        @command.RunningCount
+                                                    </span>
+                                                </td>
+                                                <td title="@FormatUtc(command.NextRunUtc)">@FormatRelative(command.NextRunUtc)</td>
+                                                <td title="@FormatUtc(command.LastRunUtc)">@FormatRelative(command.LastRunUtc)</td>
+                                                <td class="ess-warn">@command.Problem</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+
+                        <div class="ess-subhead">
+                            <h3>Running runs</h3>
+                            <span class="ess-pill ess-pill-muted">@_automation.Runs.Count</span>
+                        </div>
+                        @if (_automation.Runs.Count == 0)
+                        {
+                            <div class="ess-empty ess-empty-compact">
+                                <EssentialsIcon Name="activity" Size="22" />
+                                <strong>Nothing is running</strong>
+                                <span>Auto commands will appear here while they step through a run.</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="ess-run-list">
+                                @foreach (AutomationRunDto run in _automation.Runs)
+                                {
+                                    <div class="ess-run-card">
+                                        <div class="ess-run-title">
+                                            <strong>@run.Name</strong>
+                                            <span class="ess-pill @(run.Waiting ? "ess-pill-warn" : "ess-pill-ok")">
+                                                @(run.Waiting ? "Waiting for shell" : "Running")
+                                            </span>
+                                        </div>
+                                        <div class="ess-run-meta">Step @(run.Step + 1) of @run.StepCount</div>
+                                        <div class="ess-progress-track">
+                                            <span style="width: @RunPercent(run)%"></span>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+                </section>
+            }
+            else if (_tab == "Homes")
+            {
+                <section class="ess-panel">
+                    <div class="ess-panel-head">
+                        <div>
+                            <h2>Player homes</h2>
+                            <p>Inspect, delete and back up player home locations on @SelectedServerName.</p>
+                        </div>
+                        <span class="ess-pill ess-pill-muted">
+                            <EssentialsIcon Name="home" Size="14" /> @_centralHomeCount central
+                        </span>
+                    </div>
+
+                    <div class="ess-toolbar">
+                        <label class="ess-inline-field ess-grow">
+                            <span>Player</span>
+                            <input class="ess-input" list="ess-players" value="@_homesPlayer"
+                                   @onchange="OnHomesPlayerChanged" placeholder="Name or Steam ID" />
+                            <datalist id="ess-players">
+                                @foreach (string player in _recentPlayers)
+                                {
+                                    <option value="@player"></option>
+                                }
+                            </datalist>
+                        </label>
+                        <button type="button" class="ess-btn ess-btn-primary" @onclick="LoadHomesAsync" disabled="@_busy">
+                            <EssentialsIcon Name="search" /> Load homes
+                        </button>
+                        <button type="button" class="ess-btn ess-btn-danger" @onclick="ClearHomesAsync"
+                                disabled="@(_busy || !CanDeleteHomes)">
+                            <EssentialsIcon Name="trash" /> Delete all
+                        </button>
+                    </div>
+
+                    @if (_homes.Count == 0)
+                    {
+                        <div class="ess-empty">
+                            <EssentialsIcon Name="home" Size="26" />
+                            <strong>@(string.IsNullOrEmpty(_homesLoadedPlayer) ? "No homes loaded" : $"No homes for {_homesLoadedPlayer}")</strong>
+                            <span>Load a player to inspect their home locations.</span>
+                        </div>
+                    }
+                    else if (!CanDeleteHomes)
+                    {
+                        <div class="ess-alert ess-alert-warning">
+                            <EssentialsIcon Name="alert" />
+                            <div class="ess-alert-copy">
+                                <strong>List belongs to @_homesLoadedPlayer</strong>
+                                <span>Load homes for the player in the box before deleting.</span>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ess-table-wrap">
+                            <table class="ess-table">
+                                <thead>
+                                    <tr><th>Name</th><th>Position</th><th class="ess-right">Actions</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (HomeDto home in _homes)
+                                    {
+                                        <tr>
+                                            <td><strong>@home.Name</strong></td>
+                                            <td class="ess-mono">@FormatPosition(home)</td>
+                                            <td class="ess-right">
+                                                <button type="button" class="ess-btn ess-btn-sm" @onclick="() => CopyHomePositionAsync(home)">
+                                                    <EssentialsIcon Name="copy" /> Copy
+                                                </button>
+                                                <button type="button" class="ess-btn ess-btn-sm ess-btn-danger" @onclick="() => DeleteHomeAsync(home.Name)">
+                                                    <EssentialsIcon Name="trash" /> Delete
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+
+                    <div class="ess-two-col">
+                        <section class="ess-card ess-action-card">
+                            <span class="ess-action-icon"><EssentialsIcon Name="backup" Size="22" /></span>
+                            <div>
+                                <h3>Back up all homes</h3>
+                                <p>Writes one backup for this server. It covers every player, not only the loaded list.</p>
+                                @if (!string.IsNullOrWhiteSpace(_backupPath))
+                                {
+                                    <div class="ess-copy-row">
+                                        <code>@_backupPath</code>
+                                        <button type="button" class="ess-icon-btn" @onclick="CopyBackupPathAsync" aria-label="Copy backup path">
+                                            <EssentialsIcon Name="copy" />
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                            <button type="button" class="ess-btn ess-btn-primary" @onclick="BackupHomesAsync" disabled="@_busy">
+                                Back up
+                            </button>
+                        </section>
+                        <section class="ess-card ess-action-card">
+                            <span class="ess-action-icon"><EssentialsIcon Name="restore" Size="22" /></span>
+                            <div>
+                                <h3>Restore backup</h3>
+                                <p>Adds homes from the backup without removing homes already saved on this server.</p>
+                            </div>
+                            <button type="button" class="ess-btn" @onclick="RestoreHomesAsync" disabled="@_busy">
+                                Restore
+                            </button>
+                        </section>
+                    </div>
+
+                    <div class="ess-sync-card">
+                        <EssentialsIcon Name="database" />
+                        <span>Quasar central sync: <strong>@_centralHomeCount</strong> home(s), <strong>@_centralDeletedCount</strong> delete marker(s).</span>
+                    </div>
+                </section>
+            }
+            else if (_tab == "Logs")
+            {
+                <section class="ess-panel">
+                    <div class="ess-panel-head">
+                        <div>
+                            <h2>Discord log relay</h2>
+                            <p>The server buffers filtered log entries. Draining removes them from the server buffer; posting uses the first enabled log channel.</p>
+                        </div>
+                        <span class="ess-pill @(_drained.Count > 0 ? "ess-pill-warn" : "ess-pill-muted")">
+                            @_drained.Count drained
+                        </span>
+                    </div>
+
+                    <div class="ess-toolbar">
+                        <label class="ess-search-field">
+                            <EssentialsIcon Name="search" />
+                            <input class="ess-input" placeholder="Filter drained entries"
+                                   value="@_logFilter" @oninput="OnLogFilterChanged"
+                                   aria-label="Filter drained log entries" />
+                        </label>
+                        <div class="ess-actions">
+                            <button type="button" class="ess-btn ess-btn-primary" @onclick="DrainLogsAsync" disabled="@_busy">
+                                <EssentialsIcon Name="download" /> Drain 50 entries
+                            </button>
+                            <button type="button" class="ess-btn" @onclick="PostDrainedAsync"
+                                    disabled="@(_busy || _drained.Count == 0)">
+                                <EssentialsIcon Name="upload" /> Post to Discord
+                            </button>
+                            <button type="button" class="ess-btn" @onclick="CopyDrainedAsync" disabled="@(_drained.Count == 0)">
+                                <EssentialsIcon Name="copy" /> Copy
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (_drained.Count == 0)
+                    {
+                        <div class="ess-empty">
+                            <EssentialsIcon Name="list" Size="26" />
+                            <strong>No entries drained in this session</strong>
+                            <span>Drain the server buffer to inspect or post its filtered log entries.</span>
+                        </div>
+                    }
+                    else if (!FilteredDrained.Any())
+                    {
+                        <div class="ess-empty">
+                            <EssentialsIcon Name="search" Size="26" />
+                            <strong>No entries match “@_logFilter”</strong>
+                            <span>Clear the filter to see the drained entries.</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ess-log-list">
+                            @foreach (string entry in FilteredDrained)
+                            {
+                                <div class="ess-log-row">
+                                    <span class="ess-log-mark"><EssentialsIcon Name="dot" Size="10" /></span>
+                                    <span class="ess-log-text">@entry</span>
+                                    <button type="button" class="ess-icon-btn" @onclick="() => CopyLogEntryAsync(entry)" aria-label="Copy log entry">
+                                        <EssentialsIcon Name="copy" />
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+            else if (_tab == "Migration")
+            {
+                <section class="ess-panel">
+                    <div class="ess-panel-head">
+                        <div>
+                            <h2>Import a legacy config</h2>
+                            <p>Check a legacy Essentials config before importing it. A verified import writes the new config and archives the old file.</p>
+                        </div>
+                        <button type="button" class="ess-btn" @onclick="LoadImportSourcesAsync" disabled="@_busy">
+                            <EssentialsIcon Name="search" /> Find legacy configs
+                        </button>
+                    </div>
+
+                    @if (_importSources.Count > 0)
+                    {
+                        <div class="ess-source-list">
+                            @foreach (string source in _importSources)
+                            {
+                                <div class="ess-source-card">
+                                    <EssentialsIcon Name="database" />
+                                    <code>@source</code>
+                                    <button type="button" class="ess-btn ess-btn-sm" @onclick="() => _importPath = source">
+                                        Use
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ess-empty ess-empty-compact">
+                            <EssentialsIcon Name="upload" Size="22" />
+                            <strong>No legacy configs found yet</strong>
+                            <span>Search the server for known legacy Essentials files.</span>
+                        </div>
+                    }
+
+                    <label class="ess-inline-field">
+                        <span>Config path</span>
+                        <input class="ess-input ess-mono" value="@_importPath" @onchange="OnImportPathChanged"
+                               placeholder="Path to the legacy config" />
+                    </label>
+                    <div class="ess-actions">
+                        <button type="button" class="ess-btn" @onclick="CheckImportAsync"
+                                disabled="@(_busy || string.IsNullOrWhiteSpace(_importPath))">
+                            <EssentialsIcon Name="shield" /> Check
+                        </button>
+                        <button type="button" class="ess-btn ess-btn-primary" @onclick="ApplyImportAsync"
+                                disabled="@(_busy || string.IsNullOrWhiteSpace(_importPath))">
+                            <EssentialsIcon Name="check" /> Import
+                        </button>
+                        <button type="button" class="ess-btn" @onclick="CopyImportPathAsync"
+                                disabled="@(string.IsNullOrWhiteSpace(_importPath))">
+                            <EssentialsIcon Name="copy" /> Copy path
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_importResult))
+                    {
+                        <pre class="ess-pre">@_importResult</pre>
+                    }
+                </section>
+            }
+            else if (_tab == "Commands")
+            {
+                <section class="ess-panel">
+                    <div class="ess-panel-head">
+                        <div>
+                            <h2>Run a server command</h2>
+                            <p>Runs as the server console under your Quasar server-control permission.</p>
+                        </div>
+                        <span class="ess-pill ess-pill-muted">
+                            <EssentialsIcon Name="terminal" Size="14" /> console
+                        </span>
+                    </div>
+
+                    <div class="ess-command-bar">
+                        <label class="ess-inline-field ess-grow">
+                            <span>Command</span>
+                            <input class="ess-input ess-mono" list="ess-command-list" value="@_command"
+                                   @oninput="OnCommandChanged" @onkeydown="OnCommandKeyDown"
+                                   placeholder="!ess status" />
+                            <datalist id="ess-command-list">
+                                @foreach (CommandRowDto command in _commands)
+                                {
+                                    <option value="@command.Path">@command.Description</option>
+                                }
+                            </datalist>
+                        </label>
+                        <button type="button" class="ess-btn ess-btn-primary" @onclick="RunCommandAsync"
+                                disabled="@(_busy || string.IsNullOrWhiteSpace(_command))">
+                            <EssentialsIcon Name="play" /> Run
+                        </button>
+                    </div>
+
+                    @if (_commandHistory.Count > 0)
+                    {
+                        <div class="ess-history">
+                            <span>Recent</span>
+                            @foreach (string command in _commandHistory)
+                            {
+                                <button type="button" class="ess-chip" @onclick="() => _command = command">@command</button>
+                            }
+                        </div>
+                    }
+
+                    <div class="ess-terminal">
+                        @if (_commandOutput.Count == 0)
+                        {
+                            <span class="ess-muted">Command output will appear here.</span>
+                        }
+                        else
+                        {
+                            @foreach (string line in _commandOutput)
+                            {
+                                <div>@line</div>
+                            }
+                        }
+                        @if (_commandOutput.Count > 0)
+                        {
+                            <button type="button" class="ess-icon-btn ess-terminal-copy" @onclick="CopyCommandOutputAsync" aria-label="Copy command output">
+                                <EssentialsIcon Name="copy" />
+                            </button>
+                        }
+                    </div>
+
+                    <div class="ess-subhead">
+                        <h3>Registered commands</h3>
+                        <button type="button" class="ess-btn ess-btn-sm" @onclick="LoadCommandsAsync" disabled="@_busy">
+                            Load command list
+                        </button>
+                    </div>
+                    <label class="ess-search-field">
+                        <EssentialsIcon Name="search" />
+                        <input class="ess-input" placeholder="Filter commands" value="@_commandFilter"
+                               @oninput="OnCommandFilterChanged" aria-label="Filter registered commands" />
+                    </label>
+                    @if (_commands.Count == 0)
+                    {
+                        <div class="ess-empty ess-empty-compact">
+                            <EssentialsIcon Name="terminal" Size="22" />
+                            <strong>Command list not loaded</strong>
+                            <span>Load the list to search paths, permissions and descriptions.</span>
+                        </div>
+                    }
+                    else if (!FilteredCommands.Any())
+                    {
+                        <div class="ess-empty ess-empty-compact">
+                            <EssentialsIcon Name="search" Size="22" />
+                            <strong>No commands match “@_commandFilter”</strong>
+                            <span>Clear the filter to see every command.</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ess-command-grid">
+                            @foreach (CommandRowDto command in FilteredCommands)
+                            {
+                                <div class="ess-command-card">
+                                    <div class="ess-command-title">
+                                        <code>@command.Path</code>
+                                        <span class="ess-pill ess-pill-muted">@command.Permission</span>
+                                    </div>
+                                    <p>@command.Description</p>
+                                    <button type="button" class="ess-btn ess-btn-sm" @onclick="() => _command = command.Path">
+                                        Use
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+            else if (_tab == "Status")
+            {
+                <section class="ess-panel">
+                    <div class="ess-panel-head">
+                        <div>
+                            <h2>Status</h2>
+                            <p>Live health and identity of the Essentials plugin on @SelectedServerName.</p>
+                        </div>
+                        <button type="button" class="ess-btn" @onclick="CheckConfigAsync" disabled="@_busy"
+                                title="Validate the configuration currently saved on the server">
+                            <EssentialsIcon Name="shield" /> Validate saved config
+                        </button>
+                    </div>
+
+                    <div class="ess-status-grid">
+                        <div class="ess-card ess-kv">
+                            <span>Session</span>
+                            <strong>@_status.SessionName</strong>
+                        </div>
+                        <div class="ess-card ess-kv">
+                            <span>Plugin</span>
+                            <strong>v@_status.Version</strong>
+                        </div>
+                        <div class="ess-card ess-kv">
+                            <span>Enabled</span>
+                            <strong class="@(_status.Enabled ? "ess-ok" : "ess-bad")">@(_status.Enabled ? "Yes" : "No")</strong>
+                        </div>
+                        <div class="ess-card ess-kv">
+                            <span>World</span>
+                            <strong class="@(_status.WorldLoaded ? "ess-ok" : "ess-warn")">@(_status.WorldLoaded ? "Loaded" : "Not loaded")</strong>
+                        </div>
+                        <div class="ess-card ess-kv ess-kv-wide">
+                            <span>Config file</span>
+                            <div class="ess-copy-row">
+                                <code>@_status.ConfigPath</code>
+                                <button type="button" class="ess-icon-btn" @onclick="CopyConfigPathAsync" aria-label="Copy config path">
+                                    <EssentialsIcon Name="copy" />
+                                </button>
+                            </div>
+                        </div>
+                        <div class="ess-card ess-kv">
+                            <span>Pending logs</span>
+                            <strong>@_status.PendingLogs</strong>
+                        </div>
+                        <div class="ess-card ess-kv">
+                            <span>Last refresh</span>
+                            <strong>@LastUpdatedText</strong>
+                        </div>
+                    </div>
+
+                    @if (string.IsNullOrEmpty(_configProblems))
+                    {
+                        <div class="ess-empty ess-empty-compact">
+                            <EssentialsIcon Name="shield" Size="22" />
+                            <strong>No validation problems loaded</strong>
+                            <span>Validate the saved server configuration; unsaved editor changes are not checked.</span>
+                        </div>
+                    }
+                </section>
+            }
+        </section>
+    }
+
+    @if (_confirmDialog is not null)
+    {
+        <div class="ess-modal-backdrop" @onclick="CancelConfirm">
+            <div class="ess-modal" role="dialog" aria-modal="true" aria-labelledby="ess-dialog-title"
+                 tabindex="-1" @ref="_dialogElement"
+                 @onclick:stopPropagation="true" @onkeydown="OnDialogKeyDown">
+                <div class="ess-modal-icon @(_confirmDialog.Danger ? "is-danger" : "")">
+                    <EssentialsIcon Name="@(_confirmDialog.Danger ? "alert" : "info")" Size="22" />
+                </div>
+                <div class="ess-modal-copy">
+                    <h2 id="ess-dialog-title">@_confirmDialog.Title</h2>
+                    <p>@_confirmDialog.Message</p>
+                </div>
+                <div class="ess-modal-actions">
+                    <button type="button" class="ess-btn" @onclick="CancelConfirm">
+                        Cancel
+                    </button>
+                    <button type="button"
+                            class="ess-btn @(_confirmDialog.Danger ? "ess-btn-danger" : "ess-btn-primary")"
+                            @onclick="ConfirmAsync" @ref="_dialogConfirmButton">
+                        @_confirmDialog.ConfirmLabel
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <footer class="ess-footer">
+        <span>@EssentialsIdentity.DisplayName @(_status?.Version ?? "1.2.0") · client-side Quasar plugin</span>
+        <span>@SelectedServerName</span>
+    </footer>
+</div>
+
+@code {
+    private readonly CancellationTokenSource _closing = new();
+    private List<ServerInfoDto> _servers = [];
+    private string? _serverId;
+    private bool _serverMenuOpen;
+    private StatusDto? _status;
+    private ConfigSchemaDto? _schema;
+    private JsonObject? _config;
+    private JsonObject? _serverConfig;
+    private AutomationSnapshotDto? _automation;
+    private readonly List<string> _profiles = [];
+    private string _profileName = "";
+    private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
+    private List<HomeDto> _homes = [];
+    private readonly List<string> _drained = [];
+    private readonly List<CommandRowDto> _commands = [];
+    private readonly List<string> _commandOutput = [];
+    private readonly List<string> _importSources = [];
+    private readonly List<string> _commandHistory = [];
+    private readonly List<string> _recentPlayers = [];
+    private string _tab = "Config";
+    private string _configSearch = "";
+    private string _automationFilter = "";
+    private string _logFilter = "";
+    private string _commandFilter = "";
+    private string _homesPlayer = "";
+    private string _homesLoadedPlayer = "";
+    private string _command = "";
+    private string _importPath = "";
+    private string _importResult = "";
+    private string _configProblems = "";
+    private string _error = "";
+    private string _notice = "";
+    private string _profilesWarning = "";
+    private string _homesWarning = "";
+    private int _centralHomeCount;
+    private int _centralDeletedCount;
+    private string _backupPath = "";
+    private DateTime? _lastStateLoadedUtc;
+    private ConfirmDialog? _confirmDialog;
+    private ElementReference _dialogConfirmButton;
+    private ElementReference _dialogElement;
+    private IJSObjectReference? _dialogReturnFocus;
+    private IJSObjectReference? _module;
+    private bool _beforeUnloadActive;
+    private bool _dialogFocusPending;
+    private string _activeConfigSection = "";
+    private bool _busy;
+    private bool _configDirty;
+
+    private static readonly (string Name, string Icon)[] Tabs =
+    [
+        ("Config", "sliders"),
+        ("Automation", "play"),
+        ("Homes", "home"),
+        ("Logs", "list"),
+        ("Migration", "upload"),
+        ("Commands", "terminal"),
+        ("Status", "activity"),
+    ];
+
+    private sealed record ConfirmDialog(
+        string Title,
+        string Message,
+        string ConfirmLabel,
+        bool Danger,
+        Func<Task> Action
+    );
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GuardAsync(async () =>
+        {
+            await LoadServersAsync();
+            if (_serverId is not null)
+                await LoadStateAsync();
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // No timer or wait handle was registered, so the source is cancelled and
+        // left for collection: disposing it here could make an in-flight action
+        // read Token after the component closed.
+        _closing.Cancel();
+        if (_dialogReturnFocus is not null)
+        {
+            try
+            {
+                await _dialogReturnFocus.DisposeAsync();
+            }
+            catch
+            {
+            }
+
+            _dialogReturnFocus = null;
+        }
+
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.InvokeVoidAsync("setBeforeUnload", false);
+            }
+            catch
+            {
+                // The browser may already be gone.
+            }
+
+            try
+            {
+                await _module.DisposeAsync();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private ServerInfoDto? SelectedServer =>
+        _servers.FirstOrDefault(server =>
+            string.Equals(server.ServerId, _serverId, StringComparison.Ordinal)
+        );
+
+    private string SelectedServerName => SelectedServer?.DisplayName ?? "Choose a server";
+
+    private string StatusTone =>
+        _status is null
+            ? "ess-dot-muted"
+            : !_status.Enabled
+                ? "ess-dot-error"
+                : _status.WorldLoaded
+                    ? "ess-dot-ok"
+                    : "ess-dot-warn";
+
+    private string SummaryTone =>
+        _status is null
+            ? "ess-tone-neutral"
+            : !_status.Enabled
+                ? "ess-tone-error"
+                : _status.WorldLoaded
+                    ? "ess-tone-ok"
+                    : "ess-tone-warn";
+
+    private string StatusPillTone =>
+        _status is null
+            ? "ess-pill-muted"
+            : !_status.Enabled
+                ? "ess-pill-error"
+                : _status.WorldLoaded
+                    ? "ess-pill-ok"
+                    : "ess-pill-warn";
+
+    private string StatusText =>
+        _status is null
+            ? "No state"
+            : !_status.Enabled
+                ? "Disabled"
+                : _status.WorldLoaded
+                    ? "World loaded"
+                    : "No world";
+
+    private string LastUpdatedText =>
+        _lastStateLoadedUtc is null
+            ? "Not loaded yet"
+            : $"Updated {_lastStateLoadedUtc.Value.ToLocalTime():HH:mm:ss}";
+
+    private bool HasAlerts =>
+        !string.IsNullOrEmpty(_error)
+        || !string.IsNullOrEmpty(_notice)
+        || !string.IsNullOrEmpty(_profilesWarning)
+        || !string.IsNullOrEmpty(_homesWarning);
+
+    private IEnumerable<AutomationCommandDto> FilteredAutomationCommands =>
+        _automation?.Commands.Where(command =>
+            string.IsNullOrWhiteSpace(_automationFilter)
+            || command.Name.Contains(_automationFilter, StringComparison.OrdinalIgnoreCase)
+            || command.Trigger.Contains(_automationFilter, StringComparison.OrdinalIgnoreCase)
+            || (command.Problem?.Contains(_automationFilter, StringComparison.OrdinalIgnoreCase) ?? false)
+        ) ?? Enumerable.Empty<AutomationCommandDto>();
+
+    private IEnumerable<string> FilteredDrained =>
+        string.IsNullOrWhiteSpace(_logFilter)
+            ? _drained
+            : _drained.Where(entry =>
+                entry.Contains(_logFilter, StringComparison.OrdinalIgnoreCase)
+            );
+
+    private IEnumerable<CommandRowDto> FilteredCommands =>
+        _commands.Where(command =>
+            string.IsNullOrWhiteSpace(_commandFilter)
+            || command.Path.Contains(_commandFilter, StringComparison.OrdinalIgnoreCase)
+            || command.Permission.Contains(_commandFilter, StringComparison.OrdinalIgnoreCase)
+            || command.Description.Contains(_commandFilter, StringComparison.OrdinalIgnoreCase)
+        );
+
+    private static string ServerMeta(ServerInfoDto server)
+    {
+        List<string> parts = [];
+        if (!string.IsNullOrWhiteSpace(server.ClusterId))
+            parts.Add($"cluster {server.ClusterId}");
+        if (!string.IsNullOrWhiteSpace(server.ClusterSlot))
+            parts.Add($"slot {server.ClusterSlot}");
+        parts.Add(server.ServerId);
+        return string.Join(" · ", parts);
+    }
+
+    private string TabBadge(string name) => name switch
+    {
+        "Config" when _configDirty => "!",
+        "Logs" when _status?.PendingLogs > 0 => _status.PendingLogs.ToString(CultureInfo.InvariantCulture),
+        "Homes" when _centralHomeCount > 0 => _centralHomeCount.ToString(CultureInfo.InvariantCulture),
+        "Automation" when _automation?.Runs.Count > 0 => _automation.Runs.Count.ToString(CultureInfo.InvariantCulture),
+        _ => "",
+    };
+
+    private void SelectTab(string name)
+    {
+        _tab = name;
+        if (name == "Automation" && _automation is null && !_busy)
+            _ = LoadAutomationAsync();
+        else if (name == "Commands" && _commands.Count == 0 && !_busy)
+            _ = LoadCommandsAsync();
+    }
+
+    private void ToggleServerMenu()
+    {
+        if (_busy)
+            return;
+        _serverMenuOpen = !_serverMenuOpen;
+    }
+
+    private void CloseServerMenu() => _serverMenuOpen = false;
+
+    private async Task SelectServerAsync(string? id)
+    {
+        if (_busy)
+            return;
+
+        _serverMenuOpen = false;
+        if (string.Equals(_serverId, id, StringComparison.Ordinal))
+            return;
+
+        if (_configDirty)
+        {
+            ShowConfirm(
+                "Discard unsaved changes?",
+                $"Switching to {ServerName(id)} will discard the unsaved configuration changes for the current server.",
+                "Discard and switch",
+                true,
+                () => ApplyServerSelectionAsync(id)
+            );
+            return;
+        }
+
+        await ApplyServerSelectionAsync(id);
+    }
+
+    private string ServerName(string? id) =>
+        _servers.FirstOrDefault(server => string.Equals(server.ServerId, id, StringComparison.Ordinal))?.DisplayName
+        ?? "the selected server";
+
+    private async Task ApplyServerSelectionAsync(string? id)
+    {
+        if (_busy)
+            return;
+
+        _serverId = id;
+        ClearServerData();
+        if (id is not null)
+            await GuardAsync(LoadStateAsync);
+    }
+
+    private void ShowConfirm(
+        string title,
+        string message,
+        string confirmLabel,
+        bool danger,
+        Func<Task> action
+    )
+    {
+        _confirmDialog = new ConfirmDialog(title, message, confirmLabel, danger, action);
+        _dialogFocusPending = true;
+        _ = CaptureDialogReturnFocusAsync();
+    }
+
+    private async Task CaptureDialogReturnFocusAsync()
+    {
+        try
+        {
+            if (_dialogReturnFocus is not null)
+                await _dialogReturnFocus.DisposeAsync();
+            _dialogReturnFocus =
+                _module is null
+                    ? null
+                    : await _module.InvokeAsync<IJSObjectReference>("captureActiveElement");
+        }
+        catch
+        {
+            _dialogReturnFocus = null;
+        }
+    }
+
+    private async Task RestoreDialogFocusAsync()
+    {
+        IJSObjectReference? element = _dialogReturnFocus;
+        _dialogReturnFocus = null;
+        if (element is null)
+            return;
+
+        try
+        {
+            if (_module is not null)
+                await _module.InvokeVoidAsync("focusElement", element);
+        }
+        catch
+        {
+            // The opener disappeared while the dialog was open.
+        }
+        finally
+        {
+            await element.DisposeAsync();
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        ConfirmDialog? dialog = _confirmDialog;
+        _confirmDialog = null;
+        _dialogFocusPending = false;
+        if (dialog is not null)
+            await dialog.Action();
+        await RestoreDialogFocusAsync();
+    }
+
+    private async Task CancelConfirm()
+    {
+        _confirmDialog = null;
+        _dialogFocusPending = false;
+        await RestoreDialogFocusAsync();
+    }
+
+    private async Task OnDialogKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+            await CancelConfirm();
+    }
+
+    private void OnAppKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && _serverMenuOpen)
+            CloseServerMenu();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                _module = await JS.InvokeAsync<IJSObjectReference>(
+                    "import",
+                    $"/_quasar/plugins/{EssentialsOperations.PluginId}/essentials.js"
+                );
+            }
+            catch
+            {
+                // The page still works without the focus and unload helpers.
+                _module = null;
+            }
+        }
+
+        if (_confirmDialog is not null && _dialogFocusPending)
+        {
+            _dialogFocusPending = false;
+            await _dialogConfirmButton.FocusAsync();
+            if (_module is not null)
+            {
+                try
+                {
+                    await _module.InvokeVoidAsync("trapDialogFocus", _dialogElement);
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        if (_module is not null && _beforeUnloadActive != _configDirty)
+        {
+            _beforeUnloadActive = _configDirty;
+            try
+            {
+                await _module.InvokeVoidAsync("setBeforeUnload", _configDirty);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private void DismissError() => _error = "";
+
+    private void DismissNotice() => _notice = "";
+
+    private void DismissProfilesWarning() => _profilesWarning = "";
+
+    private void DismissHomesWarning() => _homesWarning = "";
+
+    private void OnConfigSearchChanged(ChangeEventArgs args)
+    {
+        _configSearch = args.Value?.ToString() ?? "";
+        _activeConfigSection = "";
+    }
+
+    private void OnAutomationFilterChanged(ChangeEventArgs args) =>
+        _automationFilter = args.Value?.ToString() ?? "";
+
+    private void OnLogFilterChanged(ChangeEventArgs args) =>
+        _logFilter = args.Value?.ToString() ?? "";
+
+    private void OnCommandFilterChanged(ChangeEventArgs args) =>
+        _commandFilter = args.Value?.ToString() ?? "";
+
+    private async Task OnCommandKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key != "Enter")
+            return;
+
+        // Enter is also how a datalist suggestion is accepted, and keydown runs
+        // before the browser applies it. Only run a value that is already a known
+        // command (or a known command followed by arguments); otherwise the first
+        // Enter accepts the suggestion and the next one runs it.
+        string value = _command.Trim();
+        bool known = _commands.Count == 0 || _commands.Any(command =>
+            string.Equals(command.Path, value, StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith(command.Path + " ", StringComparison.OrdinalIgnoreCase)
+        );
+        if (known)
+            await RunCommandAsync();
+    }
+
+    private async Task ScrollToSectionAsync(string id)
+    {
+        _activeConfigSection = id;
+        if (_module is null)
+            return;
+
+        try
+        {
+            await _module.InvokeVoidAsync("scrollToSection", "ess-section-" + id);
+        }
+        catch
+        {
+            // The browser may have gone away while the page was open.
+        }
+    }
+
+    private bool OptionMatches(OptionDto option)
+    {
+        if (string.IsNullOrWhiteSpace(_configSearch))
+            return true;
+
+        string query = _configSearch.Trim();
+        return Contains(option.Label)
+            || Contains(option.Name)
+            || Contains(option.Description)
+            || Contains(option.Section)
+            || Contains(option.Kind);
+
+        bool Contains(string? value) =>
+            !string.IsNullOrWhiteSpace(value)
+            && value.Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ResetConfig()
+    {
+        if (_serverConfig is null)
+            return;
+
+        _config = (JsonObject)_serverConfig.DeepClone();
+        BuildValues();
+        _configDirty = false;
+        _configProblems = "";
+        _configSearch = "";
+        _activeConfigSection = "";
+        _notice = "Reverted to the server configuration.";
+    }
+
+    private async Task CopyAsync(string text, string what)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            _notice = $"Copied {what}.";
+        }
+        catch
+        {
+            _notice = $"Could not copy {what}; select the text and copy it manually.";
+        }
+    }
+
+    private Task CopyDrainedAsync() =>
+        CopyAsync(string.Join("\n", _drained), "drained log entries");
+
+    private Task CopyCommandOutputAsync() =>
+        CopyAsync(string.Join("\n", _commandOutput), "command output");
+
+    private Task CopyHomePositionAsync(HomeDto home) =>
+        CopyAsync(FormatPosition(home), "home position");
+
+    private Task CopyBackupPathAsync() => CopyAsync(_backupPath, "backup path");
+
+    private Task CopyLogEntryAsync(string entry) => CopyAsync(entry, "log entry");
+
+    private Task CopyImportPathAsync() => CopyAsync(_importPath, "config path");
+
+    private Task CopyConfigPathAsync() =>
+        CopyAsync(_status?.ConfigPath ?? "", "config path");
+
+    private static string FormatRelative(DateTime? utc)
+    {
+        if (!utc.HasValue)
+            return "—";
+
+        DateTime local = utc.Value.ToLocalTime();
+        TimeSpan delta = local - DateTime.Now;
+        if (delta >= TimeSpan.FromMinutes(-1) && delta <= TimeSpan.FromMinutes(1))
+            return "just now";
+        if (delta > TimeSpan.Zero)
+            return delta.TotalHours >= 1
+                ? $"in {(int)delta.TotalHours}h {delta.Minutes}m"
+                : $"in {Math.Max(1, (int)Math.Ceiling(delta.TotalMinutes))}m";
+
+        TimeSpan ago = -delta;
+        return ago.TotalHours >= 1
+            ? $"{(int)ago.TotalHours}h {ago.Minutes}m ago"
+            : $"{Math.Max(1, (int)Math.Floor(ago.TotalMinutes))}m ago";
+    }
+
+    private static int RunPercent(AutomationRunDto run) =>
+        run.StepCount <= 0
+            ? 0
+            : Math.Clamp((run.Step + 1) * 100 / run.StepCount, 0, 100);
+
+    private void OnHomesPlayerChanged(ChangeEventArgs args) =>
+        _homesPlayer = args.Value?.ToString() ?? "";
+
+    private bool CanDeleteHomes =>
+        _homes.Count > 0
+        && !string.IsNullOrWhiteSpace(_homesLoadedPlayer)
+        && string.Equals(
+            _homesPlayer.Trim(),
+            _homesLoadedPlayer,
+            StringComparison.OrdinalIgnoreCase
+        );
+
+    private void OnImportPathChanged(ChangeEventArgs args) =>
+        _importPath = args.Value?.ToString() ?? "";
+
+    private void OnCommandChanged(ChangeEventArgs args) =>
+        _command = args.Value?.ToString() ?? "";
+
+    private void OnProfileChanged(ChangeEventArgs args) =>
+        _profileName = args.Value?.ToString() ?? "";
+
+    private void OnProfileNameChanged(ChangeEventArgs args) =>
+        _profileName = args.Value?.ToString() ?? "";
+
+    private async Task LoadServersAsync()
+    {
+        ServerListResponse response = await SdkClient.RequestAsync<ServerListResponse>(
+            JS,
+            EssentialsOperations.Servers,
+            new EmptyPayload(),
+            _closing.Token
+        );
+        _servers = response.Servers ?? [];
+        string? previous = _serverId;
+        bool hadSelection = _serverId is not null;
+        if (
+            hadSelection
+            && _servers.All(server =>
+                !string.Equals(server.ServerId, _serverId, StringComparison.Ordinal)
+            )
+        )
+        {
+            // Never silently replace a lost selection with another server: the
+            // admin could apply the previous server's config to the wrong one.
+            _serverId = null;
+        }
+        else if (_serverId is null && _servers.Count == 1)
+        {
+            _serverId = _servers[0].ServerId;
+        }
+
+        if (!string.Equals(previous, _serverId, StringComparison.Ordinal))
+            ClearServerData();
+    }
+
+    private async Task ReloadServersAsync()
+    {
+        CloseServerMenu();
+        if (_configDirty)
+        {
+            ShowConfirm(
+                "Discard unsaved changes?",
+                "Finding servers reloads the selected server's state and discards the current configuration edits.",
+                "Discard and find servers",
+                true,
+                () => GuardAsync(LoadServersAndStateAsync)
+            );
+            return;
+        }
+
+        await GuardAsync(LoadServersAndStateAsync);
+    }
+
+    private async Task LoadServersAndStateAsync()
+    {
+        await LoadServersAsync();
+        if (_serverId is not null)
+            await LoadStateAsync();
+    }
+
+    private void ClearServerData()
+    {
+        _status = null;
+        _schema = null;
+        _config = null;
+        _serverConfig = null;
+        _values.Clear();
+        _profiles.Clear();
+        _centralHomeCount = 0;
+        _centralDeletedCount = 0;
+        _backupPath = "";
+        _automation = null;
+        _homes = [];
+        _homesLoadedPlayer = "";
+        _profilesWarning = "";
+        _homesWarning = "";
+        _drained.Clear();
+        _commands.Clear();
+        _commandOutput.Clear();
+        _commandHistory.Clear();
+        _recentPlayers.Clear();
+        _importSources.Clear();
+        _importPath = "";
+        _importResult = "";
+        _configProblems = "";
+        _configSearch = "";
+        _activeConfigSection = "";
+        _automationFilter = "";
+        _logFilter = "";
+        _commandFilter = "";
+        _lastStateLoadedUtc = null;
+        _serverMenuOpen = false;
+        _confirmDialog = null;
+        _dialogFocusPending = false;
+        _configDirty = false;
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_configDirty)
+        {
+            ShowConfirm(
+                "Discard unsaved changes?",
+                "Reloading the selected server's state discards the current configuration edits.",
+                "Discard and reload",
+                true,
+                () => GuardAsync(LoadStateAsync)
+            );
+            return;
+        }
+
+        await GuardAsync(LoadStateAsync);
+    }
+
+    private async Task LoadStateAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        StateResponse state = await SdkClient.RequestAsync<StateResponse>(
+            JS,
+            EssentialsOperations.State,
+            new ServerIdRequest { ServerId = _serverId! },
+            _closing.Token
+        );
+
+        if (!string.IsNullOrEmpty(state.Error))
+            throw new InvalidOperationException(state.Error);
+
+        if (state.Schema is null || state.Status is null)
+            throw new InvalidOperationException("The server returned an incomplete state.");
+
+        _status = state.Status;
+        _schema = state.Schema;
+        if (state.Config.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("The server returned no config object.");
+        _config =
+            JsonNode.Parse(state.Config.GetRawText()) as JsonObject
+            ?? throw new InvalidOperationException("The server returned an unreadable config.");
+        _serverConfig = (JsonObject)_config.DeepClone();
+        _profiles.Clear();
+        _profiles.AddRange(state.Profiles ?? []);
+        _profilesWarning = state.ProfilesWarning ?? "";
+        _homesWarning = state.HomesWarning ?? "";
+        _centralHomeCount = state.CentralHomeCount;
+        _centralDeletedCount = state.CentralDeletedCount;
+        _backupPath = state.BackupPath;
+        BuildValues();
+        _configDirty = false;
+        _configProblems = "";
+        _lastStateLoadedUtc = DateTime.UtcNow;
+    }
+
+    private void BuildValues()
+    {
+        _values.Clear();
+        if (_schema is null)
+            return;
+
+        foreach (OptionDto option in _schema.Options)
+        {
+            JsonNode? current = _config?[option.Name];
+            _values[option.Name] = FormatOption(option, current);
+        }
+    }
+
+    private static string FormatOption(OptionDto option, JsonNode? current)
+    {
+        if (current is null)
+            return Format(option.Value);
+
+        if (
+            option.Kind == "enum"
+            && current is JsonValue value
+            && value.TryGetValue<int>(out int index)
+            && index >= 0
+            && index < option.EnumValues.Count
+        )
+            return option.EnumValues[index];
+
+        return FormatNode(current);
+    }
+
+    private static string Format(JsonElement value) =>
+        value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString() ?? "",
+            JsonValueKind.Null or JsonValueKind.Undefined => "",
+            _ => value.GetRawText(),
+        };
+
+    private static string FormatNode(JsonNode? node)
+    {
+        if (node is null)
+            return "";
+        if (node is JsonValue value && value.TryGetValue<string>(out string? text))
+            return text ?? "";
+        return node.ToJsonString();
+    }
+
+    private string Get(string name) => _values.TryGetValue(name, out string? value) ? value : "";
+
+    private void Set(string name, string value)
+    {
+        _values[name] = value;
+        _configDirty = true;
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        if (_config is null || string.IsNullOrWhiteSpace(_profileName))
+            return;
+
+        string name = _profileName.Trim();
+        if (_profiles.Any(profile => string.Equals(profile, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowConfirm(
+                "Overwrite config profile",
+                $"A profile named '{name}' already exists. Overwrite it with the current editor state?",
+                "Overwrite profile",
+                false,
+                () => GuardAsync(() => SaveProfileCoreAsync(name))
+            );
+            return;
+        }
+
+        await GuardAsync(() => SaveProfileCoreAsync(name));
+    }
+
+    private async Task SaveProfileCoreAsync(string name)
+    {
+        JsonObject next = BuildConfigFromEditor();
+        ProfilesResponse response = await SdkClient.UploadJsonAsync<ProfilesResponse>(
+            JS,
+            EssentialsOperations.ProfilesSave,
+            new ProfileSaveUploadRequest { Name = name },
+            next.ToJsonString(),
+            _closing.Token
+        );
+        _config = (JsonObject)next.DeepClone();
+        _profiles.Clear();
+        _profiles.AddRange(response.Names);
+        _profilesWarning = response.Warning;
+        _notice = $"Saved config profile '{name}'.";
+    }
+
+    private async Task LoadProfileAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_profileName))
+            return;
+
+        string name = _profileName.Trim();
+        if (_configDirty)
+        {
+            ShowConfirm(
+                "Discard unsaved changes?",
+                $"Loading profile '{name}' will discard the current configuration edits.",
+                "Discard and load",
+                true,
+                () => GuardAsync(() => LoadProfileCoreAsync(name))
+            );
+            return;
+        }
+
+        await GuardAsync(() => LoadProfileCoreAsync(name));
+    }
+
+    private async Task LoadProfileCoreAsync(string name)
+    {
+        ProfileLoadResponse response = await SdkClient.RequestAsync<ProfileLoadResponse>(
+            JS,
+            EssentialsOperations.ProfilesLoad,
+            new ProfileLoadRequest { Name = name },
+            _closing.Token
+        );
+        if (response.Config.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("The profile is not a config object.");
+        _config =
+            JsonNode.Parse(response.Config.GetRawText()) as JsonObject
+            ?? throw new InvalidOperationException("The profile is not readable.");
+        BuildValues();
+        _configDirty = true;
+        _notice = $"Loaded profile '{name}'. Apply changes to send it to the server.";
+    }
+
+    private void DeleteProfileAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_profileName))
+            return;
+
+        string name = _profileName.Trim();
+        ShowConfirm(
+            "Delete config profile",
+            $"Delete the config profile '{name}'? This cannot be undone.",
+            "Delete profile",
+            true,
+            () => DeleteProfileCoreAsync(name)
+        );
+    }
+
+    private async Task DeleteProfileCoreAsync(string name)
+    {
+        await GuardAsync(async () =>
+        {
+            ProfilesResponse response = await SdkClient.RequestAsync<ProfilesResponse>(
+                JS,
+                EssentialsOperations.ProfilesDelete,
+                new ProfileDeleteRequest { Name = name },
+                _closing.Token
+            );
+            _profiles.Clear();
+            _profiles.AddRange(response.Names);
+            _profilesWarning = response.Warning;
+            _profileName = "";
+            _notice = "Config profile deleted.";
+        });
+    }
+
+    private JsonObject BuildConfigFromEditor()
+    {
+        if (_schema is null || _config is null)
+            throw new InvalidOperationException("The configuration is not loaded.");
+
+        JsonObject next = (JsonObject)_config.DeepClone();
+        foreach (OptionDto option in _schema.Options)
+        {
+            string text = Get(option.Name);
+            try
+            {
+                next[option.Name] = option.Kind switch
+                {
+                    "bool" => JsonValue.Create(bool.TryParse(text, out bool b) && b),
+                    "int" => JsonValue.Create(ParseInt(option, text)),
+                    "long" => JsonValue.Create(ParseLong(option, text)),
+                    "float" or "double" => JsonValue.Create(ParseDouble(option, text)),
+                    "list" => ParseJsonArray(option, text),
+                    "struct" => ParseJsonObject(option, text),
+                    _ => JsonValue.Create(text),
+                };
+            }
+            catch (JsonException)
+            {
+                throw new InvalidOperationException(
+                    $"{option.Label} is not valid JSON."
+                );
+            }
+        }
+
+        return next;
+    }
+
+    private async Task ApplyConfigAsync()
+    {
+        if (_schema is null || _config is null || _serverId is null)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            JsonObject next = BuildConfigFromEditor();
+            MessageResponse response = await SdkClient.UploadJsonAsync<MessageResponse>(
+                JS,
+                EssentialsOperations.ConfigApply,
+                new ConfigApplyUploadRequest { ServerId = _serverId! },
+                next.ToJsonString(),
+                _closing.Token
+            );
+
+            _notice = response.Notice;
+            await LoadStateAsync();
+        });
+    }
+
+    private async Task CheckConfigAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            _configProblems = "";
+            ConfigCheckResponse response = await SdkClient.RequestAsync<ConfigCheckResponse>(
+                JS,
+                EssentialsOperations.ConfigCheck,
+                new ServerIdRequest { ServerId = _serverId! },
+                _closing.Token
+            );
+            _configProblems =
+                response.Problems.Count == 0
+                    ? ""
+                    : string.Join("\n", response.Problems.Select(problem => "- " + problem));
+            _notice = _configProblems.Length == 0
+                ? "No configuration problems found."
+                : "";
+        });
+    }
+
+    private static int ParseInt(OptionDto option, string text) =>
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+            ? value
+            : throw new InvalidOperationException(
+                $"{option.Label} is not a valid whole number."
+            );
+
+    private static long ParseLong(OptionDto option, string text) =>
+        long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long value)
+            ? value
+            : throw new InvalidOperationException(
+                $"{option.Label} is not a valid whole number."
+            );
+
+    private static double ParseDouble(OptionDto option, string text) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+        && double.IsFinite(value)
+            ? value
+            : throw new InvalidOperationException($"{option.Label} is not a valid number.");
+
+    private static JsonArray ParseJsonArray(OptionDto option, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return new JsonArray();
+
+        return JsonNode.Parse(text) as JsonArray
+            ?? throw new InvalidOperationException(
+                $"{option.Label} must be a JSON array."
+            );
+    }
+
+    private static JsonObject ParseJsonObject(OptionDto option, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return new JsonObject();
+
+        return JsonNode.Parse(text) as JsonObject
+            ?? throw new InvalidOperationException(
+                $"{option.Label} must be a JSON object."
+            );
+    }
+
+    private static string FormatUtc(DateTime? utc) =>
+        utc.HasValue ? utc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "";
+
+    private async Task LoadAutomationAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            _automation = null;
+            _automation = await SdkClient.RequestAsync<AutomationSnapshotDto>(
+                JS,
+                EssentialsOperations.AutomationRead,
+                new ServerIdRequest { ServerId = _serverId! },
+                _closing.Token
+            );
+        });
+    }
+
+    private async Task LoadHomesAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_homesPlayer))
+        {
+            _notice = "Enter a player name or Steam ID first.";
+            return;
+        }
+
+        await GuardAsync(LoadHomesCoreAsync);
+    }
+
+    private async Task LoadHomesCoreAsync()
+    {
+        if (_serverId is null || string.IsNullOrWhiteSpace(_homesPlayer))
+            return;
+
+        string player = _homesPlayer.Trim();
+        _homes = [];
+        _homesLoadedPlayer = "";
+        HomesListResponse response = await SdkClient.RequestAsync<HomesListResponse>(
+            JS,
+            EssentialsOperations.HomesList,
+            new HomesListRequest { ServerId = _serverId!, Player = player },
+            _closing.Token
+        );
+        _homes = response.Homes ?? [];
+        _homesLoadedPlayer = player;
+        if (!_recentPlayers.Any(recent => string.Equals(recent, player, StringComparison.OrdinalIgnoreCase)))
+        {
+            _recentPlayers.Insert(0, player);
+            if (_recentPlayers.Count > 8)
+                _recentPlayers.RemoveAt(_recentPlayers.Count - 1);
+        }
+    }
+
+    private void DeleteHomeAsync(string name)
+    {
+        if (_serverId is null || !CanDeleteHomes)
+            return;
+
+        ShowConfirm(
+            "Delete home",
+            $"Delete the home '{name}' for {_homesLoadedPlayer} on {SelectedServerName}?",
+            "Delete home",
+            true,
+            () => DeleteHomeCoreAsync(name)
+        );
+    }
+
+    private async Task DeleteHomeCoreAsync(string name)
+    {
+        await GuardAsync(async () =>
+        {
+            MessageResponse response = await SdkClient.RequestAsync<MessageResponse>(
+                JS,
+                EssentialsOperations.HomesDelete,
+                new HomeDeleteRequest
+                {
+                    ServerId = _serverId!,
+                    Player = _homesLoadedPlayer,
+                    Home = name,
+                },
+                _closing.Token
+            );
+            _notice = response.Notice;
+            await LoadHomesCoreAsync();
+        });
+    }
+
+    private void ClearHomesAsync()
+    {
+        if (_serverId is null || !CanDeleteHomes)
+            return;
+
+        ShowConfirm(
+            "Delete all homes",
+            $"Delete every home for {_homesLoadedPlayer} on {SelectedServerName}? This cannot be undone.",
+            "Delete all homes",
+            true,
+            ClearHomesCoreAsync
+        );
+    }
+
+    private async Task ClearHomesCoreAsync()
+    {
+        await GuardAsync(async () =>
+        {
+            MessageResponse response = await SdkClient.RequestAsync<MessageResponse>(
+                JS,
+                EssentialsOperations.HomesClear,
+                new HomesPlayerRequest
+                {
+                    ServerId = _serverId!,
+                    Player = _homesLoadedPlayer,
+                },
+                _closing.Token
+            );
+            _notice = response.Notice;
+            await LoadHomesCoreAsync();
+        });
+    }
+
+    private async Task BackupHomesAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            MessageResponse response = await SdkClient.RequestAsync<MessageResponse>(
+                JS,
+                EssentialsOperations.HomesBackup,
+                new ServerIdRequest { ServerId = _serverId! },
+                _closing.Token
+            );
+            _notice = response.Notice;
+            const string prefix = "Homes backed up to ";
+            if (response.Notice.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                _backupPath = response.Notice[prefix.Length..].Trim();
+        });
+    }
+
+    private void RestoreHomesAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        ShowConfirm(
+            "Restore homes backup",
+            $"Restore the homes backup into {SelectedServerName}? Existing homes are kept; the backup only adds records.",
+            "Restore backup",
+            false,
+            RestoreHomesCoreAsync
+        );
+    }
+
+    private async Task RestoreHomesCoreAsync()
+    {
+        await GuardAsync(async () =>
+        {
+            MessageResponse response = await SdkClient.RequestAsync<MessageResponse>(
+                JS,
+                EssentialsOperations.HomesRestore,
+                new ServerIdRequest { ServerId = _serverId! },
+                _closing.Token
+            );
+            _notice = response.Notice;
+            if (!string.IsNullOrWhiteSpace(_homesPlayer))
+                await LoadHomesCoreAsync();
+        });
+    }
+
+    private async Task DrainLogsAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            LogsDrainResponse response = await SdkClient.RequestAsync<LogsDrainResponse>(
+                JS,
+                EssentialsOperations.LogsDrain,
+                new LogsDrainRequest { ServerId = _serverId!, Max = 50 },
+                _closing.Token
+            );
+            if (response.Entries.Count == 0)
+            {
+                _notice = "No log entries were pending.";
+                return;
+            }
+
+            // Drained entries are already off the server's buffer. Appending keeps
+            // an earlier batch that has not been posted yet, capped so a long
+            // session cannot grow the page without bound.
+            _drained.AddRange(response.Entries);
+            const int maximumPending = 500;
+            if (_drained.Count > maximumPending)
+                _drained.RemoveRange(0, _drained.Count - maximumPending);
+            _notice =
+                $"Drained {response.Entries.Count} log entr{(response.Entries.Count == 1 ? "y" : "ies")}."
+                + (_drained.Count > response.Entries.Count
+                    ? $" {_drained.Count} entries are waiting to be posted."
+                    : "");
+        });
+    }
+
+    private async Task PostDrainedAsync()
+    {
+        if (_serverId is null || _drained.Count == 0)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            LogsPostResponse response = await SdkClient.UploadJsonAsync<LogsPostResponse>(
+                JS,
+                EssentialsOperations.LogsPost,
+                new LogsPostUploadRequest { ServerId = _serverId! },
+                JsonSerializer.Serialize(new { entries = _drained }),
+                _closing.Token
+            );
+            _notice = response.Notice;
+            if (response.Posted > 0)
+                _drained.RemoveRange(0, Math.Min(response.Posted, _drained.Count));
+        });
+    }
+
+    private async Task LoadImportSourcesAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            _importSources.Clear();
+            ImportSourcesResponse response = await SdkClient.RequestAsync<ImportSourcesResponse>(
+                JS,
+                EssentialsOperations.ImportSources,
+                new ServerIdRequest { ServerId = _serverId! },
+                _closing.Token
+            );
+            _importSources.Clear();
+            _importSources.AddRange(response.Sources);
+            if (_importSources.Count == 1)
+                _importPath = _importSources[0];
+        });
+    }
+
+    private async Task CheckImportAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            ImportResultDto response = await SdkClient.RequestAsync<ImportResultDto>(
+                JS,
+                EssentialsOperations.ImportCheck,
+                new ImportPathRequest { ServerId = _serverId!, Path = _importPath.Trim() },
+                _closing.Token
+            );
+            _importResult = FormatImport(response);
+        });
+    }
+
+    private void ApplyImportAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        string path = _importPath.Trim();
+        string serverId = _serverId;
+        string discard = _configDirty
+            ? " Unsaved config editor changes will be discarded."
+            : "";
+        ShowConfirm(
+            "Import legacy config",
+            $"Import '{path}' into {SelectedServerName}? The current config is written and the legacy file is archived.{discard}",
+            "Import config",
+            true,
+            () => ApplyImportCoreAsync(serverId, path)
+        );
+    }
+
+    private async Task ApplyImportCoreAsync(string serverId, string path)
+    {
+        await GuardAsync(async () =>
+        {
+            ImportResultDto response = await SdkClient.RequestAsync<ImportResultDto>(
+                JS,
+                EssentialsOperations.ImportApply,
+                new ImportPathRequest { ServerId = serverId, Path = path },
+                _closing.Token
+            );
+            _importResult = FormatImport(response);
+            _notice = response.Success
+                ? "Import complete. The imported values are already live."
+                : "Import failed; the legacy file was kept.";
+            if (response.Success)
+                await LoadStateAsync();
+        });
+    }
+
+    private static string FormatImport(ImportResultDto result)
+    {
+        StringBuilder text = new StringBuilder();
+        text.AppendLine(result.Success ? "OK" : "Failed");
+        if (!string.IsNullOrWhiteSpace(result.Error))
+            text.AppendLine(result.Error);
+        AppendArray(text, result.Imported, "Imported");
+        AppendArray(text, result.Skipped, "Skipped");
+        AppendArray(text, result.Errors, "Errors");
+        return text.ToString();
+    }
+
+    private static void AppendArray(
+        StringBuilder text,
+        List<string> values,
+        string title
+    )
+    {
+        if (values.Count == 0)
+            return;
+
+        text.AppendLine(title + ":");
+        foreach (string value in values)
+            text.AppendLine("- " + value);
+    }
+
+    private async Task RunCommandAsync()
+    {
+        if (_serverId is null || string.IsNullOrWhiteSpace(_command))
+            return;
+
+        await GuardAsync(async () =>
+        {
+            CommandRunResponse response = await SdkClient.RequestAsync<CommandRunResponse>(
+                JS,
+                EssentialsOperations.CommandsRun,
+                new CommandRunRequest
+                {
+                    ServerId = _serverId!,
+                    Command = _command.Trim(),
+                },
+                _closing.Token
+            );
+            _commandOutput.Clear();
+            if (response.Replies.Count > 0)
+                _commandOutput.AddRange(response.Replies);
+            else
+                _commandOutput.Add("The command produced no output.");
+
+            string command = _command.Trim();
+            _commandHistory.RemoveAll(item =>
+                string.Equals(item, command, StringComparison.OrdinalIgnoreCase)
+            );
+            _commandHistory.Insert(0, command);
+            if (_commandHistory.Count > 8)
+                _commandHistory.RemoveAt(_commandHistory.Count - 1);
+        });
+    }
+
+    private async Task LoadCommandsAsync()
+    {
+        if (_serverId is null)
+            return;
+
+        await GuardAsync(async () =>
+        {
+            _commands.Clear();
+            CommandsListResponse response = await SdkClient.RequestAsync<CommandsListResponse>(
+                JS,
+                EssentialsOperations.CommandsList,
+                new ServerIdRequest { ServerId = _serverId! },
+                _closing.Token
+            );
+            _commands.Clear();
+            _commands.AddRange(response.Commands ?? []);
+        });
+    }
+
+    private static string FormatPosition(HomeDto home) =>
+        string.Join(
+            ", ",
+            home.X.ToString("F0", CultureInfo.InvariantCulture),
+            home.Y.ToString("F0", CultureInfo.InvariantCulture),
+            home.Z.ToString("F0", CultureInfo.InvariantCulture)
+        );
+
+    private async Task GuardAsync(Func<Task> action)
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        _error = "";
+        _notice = "";
+        try
+        {
+            await action();
+        }
+        catch (OperationCanceledException) when (_closing.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

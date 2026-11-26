@@ -16,6 +16,7 @@ public class PersistentConfig<T> : IDisposable
     private T data;
     private Timer saveConfigTimer;
     private const int SaveDelay = 500;
+    private readonly IPluginLogger log;
 
     private string Path { get; }
 
@@ -34,9 +35,10 @@ public class PersistentConfig<T> : IDisposable
 
     ~PersistentConfig() => Dispose();
 
-    private PersistentConfig(string path, T data = null)
+    private PersistentConfig(string path, T data = null, IPluginLogger log = null)
     {
         Path = path;
+        this.log = log;
         Data = data;
     }
 
@@ -60,7 +62,8 @@ public class PersistentConfig<T> : IDisposable
                 using (var streamReader = File.OpenText(path))
                     return new PersistentConfig<T>(
                         path,
-                        (T)xmlSerializer.Deserialize(streamReader)
+                        (T)xmlSerializer.Deserialize(streamReader),
+                        log
                     );
             }
         }
@@ -81,21 +84,44 @@ public class PersistentConfig<T> : IDisposable
         }
 
         log.Info("Writing default configuration file: {0}", path);
-        var config = new PersistentConfig<T>(path, new T());
+        var config = new PersistentConfig<T>(path, new T(), log);
         config.Save();
         return config;
     }
+
+    /// <summary>Writes the current data immediately instead of waiting for the save timer.</summary>
+    public void SaveNow() => Save();
 
     private void Save(string path = null)
     {
         if (path == null)
             path = Path;
 
-        // NOTE: There is a minimal chance of inconsistency here if the config data
-        // is changed concurrently, but it is negligible in practice. Also, it would be
-        // corrected by the next scheduled save operation after SaveDelay milliseconds.
-        using (var text = File.CreateText(path))
-            new XmlSerializer(typeof(T)).Serialize(text, Data);
+        string temporary = path + ".tmp";
+        try
+        {
+            // Write beside the target and replace it in one step, so a crash or a
+            // half-written file never leaves the admin without a config.
+            using (var text = File.CreateText(temporary))
+                new XmlSerializer(typeof(T)).Serialize(text, Data);
+
+            if (File.Exists(path))
+                File.Replace(temporary, path, null);
+            else
+                File.Move(temporary, path);
+        }
+        catch (Exception e)
+        {
+            log?.Error(e, "Failed to save configuration file: {0}", path);
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception)
+            {
+                // Ignored
+            }
+        }
     }
 
     public void Dispose()

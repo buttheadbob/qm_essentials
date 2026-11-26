@@ -4,7 +4,7 @@ using Sandbox.Game;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Character;
 using Sandbox.Game.World;
-using ServerPlugin.Commands;
+using ServerPlugin.Features.Core;
 using Shared.Config;
 using VRage.Game;
 using VRageMath;

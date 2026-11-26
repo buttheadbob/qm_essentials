@@ -9,6 +9,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent.parent / "ServerPlugin"
 LEVELS = ["None", "Scripter", "Moderator", "SpaceMaster", "Admin", "Owner"]
+ADMIN_LEVELS = {"Moderator", "SpaceMaster", "Admin", "Owner"}
 
 _ROOT = re.compile(r'\[CommandRoot\("([^"]+)"')
 _COMMAND = re.compile(r'\[Command\("([^"]*)"')
@@ -59,4 +60,17 @@ def all_commands() -> list[Command]:
         declared += text.count("[Command(")
     # A layout the scan misses would drop commands from the tests silently
     assert len(found) == declared, f"read {len(found)} of {declared} commands"
+
+    # One admin home: elevated commands live under !ess admin.
+    for command in found:
+        is_admin_path = command.path == "admin" or command.path.startswith("admin ")
+        if command.level in ADMIN_LEVELS and not is_admin_path:
+            raise AssertionError(
+                f"{command.line} requires {command.level} but is not under !ess admin"
+            )
+        if is_admin_path and command.level not in ADMIN_LEVELS:
+            raise AssertionError(
+                f"{command.line} is under !ess admin but only requires {command.level}"
+            )
+
     return sorted(set(found), key=lambda c: c.line)

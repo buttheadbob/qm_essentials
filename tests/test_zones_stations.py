@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import re
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import confirm, wait_until
 from session import FRONT, HOME, offset, parse
@@ -30,20 +29,20 @@ def zone_info(game, zone_id: int) -> dict:
 
 
 def test_zone_players_and_factions(game, zone):
-    assert game.a.ess("zone add player Bravo") == "Added."
+    assert game.a.ess("admin zone add player Bravo") == "Added."
     wait_until(
         lambda: zone_info(game, zone)["players"] == str(world.PLAYER_B),
         10,
         "B on the list",
     )
-    assert game.a.ess("zone add fac ETF") == "Added."
+    assert game.a.ess("admin zone add fac ETF") == "Added."
     wait_until(
         lambda: zone_info(game, zone)["factions"] == world.FACTION_TAG,
         10,
         "ETF on the list",
     )
-    assert game.a.ess("zone remove player Bravo") == "Removed."
-    assert game.a.ess("zone remove faction ETF") == "Removed."
+    assert game.a.ess("admin zone remove player Bravo") == "Removed."
+    assert game.a.ess("admin zone remove faction ETF") == "Removed."
     wait_until(
         lambda: zone_info(game, zone) == {"players": "", "factions": ""},
         10,
@@ -53,16 +52,16 @@ def test_zone_players_and_factions(game, zone):
 
 def test_zone_bad_input(game, zone):
     assert (
-        game.a.ess("zone grant player Bravo")
+        game.a.ess("admin zone grant player Bravo")
         == "Could not read input. Use add or remove."
     )
     assert (
-        game.a.ess("zone add ship Bravo") == "Could not read input. Use player or fac."
+        game.a.ess("admin zone add ship Bravo") == "Could not read input. Use player or fac."
     )
-    assert game.a.ess("zone add player Zulu") == "Could not find that player."
-    assert game.a.ess("zone add fac NOPE") == "Could not find that faction."
+    assert game.a.ess("admin zone add player Zulu") == "Could not find that player."
+    assert game.a.ess("admin zone add fac NOPE") == "Could not find that faction."
     game.a.teleport((0.0, 2000.0, 0.0))
-    assert game.a.ess("zone add player Bravo") == "Cannot find a safe zone within 500m."
+    assert game.a.ess("admin zone add player Bravo") == "Cannot find a safe zone within 500m."
 
 
 # --- GPS ---------------------------------------------------------------------
@@ -124,7 +123,7 @@ def stations(game, tag=PIRATES) -> int:
 
 def test_place_station(game):
     before = stations(game)
-    reply = game.a.ess(f"place station {PIRATES} Outposts")
+    reply = game.a.ess(f"admin place station {PIRATES} Outposts")
     assert re.fullmatch(
         rf"Registered Outpost station '.+' for {PIRATES} at .+\.", reply
     ), reply
@@ -133,9 +132,9 @@ def test_place_station(game):
 
 def test_place_station_bad_input(game):
     assert (
-        game.a.ess("place station NOPE SpaceStations") == "Could not find that faction."
+        game.a.ess("admin place station NOPE SpaceStations") == "Could not find that faction."
     )
-    assert game.a.ess(f"place station {PIRATES} Moonbase") == (
+    assert game.a.ess(f"admin place station {PIRATES} Moonbase") == (
         "Cannot find that type. Use SpaceStations, OrbitalStations, Outposts or MiningStations."
     )
 
@@ -152,14 +151,14 @@ def test_isecon_and_sywavefix(game):
         "Fake Trader: not an economy station",
         "Trader: economy station",
     ]
-    assert game.a.ess("sywavefix").splitlines() == [
+    assert game.a.ess("admin sywavefix").splitlines() == [
         "Fake Trader: not an economy station",
         "Trader: economy station",
     ]
 
 
 def test_fixstation_without_a_safe_zone(game):
-    assert game.a.ess("fixstation") == "Cannot find nearby NPC station grids."
+    assert game.a.ess("admin fixstation") == "Cannot find nearby NPC station grids."
     game.spawn(store_grid("Stray Trader", FRONT))
     prompt, result = confirm(game.a, "fixstation")
     assert (
@@ -175,7 +174,7 @@ def test_fixstation_keeps_the_registered_grid(game):
     duplicate = store_grid("Duplicate", offset(FRONT, 40, 0, -60))
     game.spawn(original, duplicate)
     game.a.probe("safezone", *original.position, 50)
-    assert game.a.ess("fixstation") == "Could not find the registered station grid."
+    assert game.a.ess("admin fixstation") == "Could not find the registered station grid."
     game.a.probe("station", PIRATES, original.entity_id, *original.position)
     prompt, result = confirm(game.a, "fixstation")
     assert prompt == (
@@ -188,7 +187,7 @@ def test_fixstation_keeps_the_registered_grid(game):
 
 
 def test_fixallstations(game):
-    assert game.a.ess("fixallstations") == "No duplicate station grids found."
+    assert game.a.ess("admin fixallstations") == "No duplicate station grids found."
     original = store_grid("Registered", (3000.0, 0.0, 0.0))
     duplicate = store_grid("Copy", (3040.0, 0.0, 0.0))
     far = store_grid("Far Away", (3500.0, 0.0, 0.0))
