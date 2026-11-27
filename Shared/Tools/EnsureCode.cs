@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using System.Globalization;
 using HarmonyLib;
+using static Shared.Tools.SharedText;
 
 namespace Shared.Tools;
 
@@ -18,7 +20,7 @@ public class EnsureCode : Attribute
     // Allowed method body hashes in hexadecimal, multiple entries can be separated by a | (pipe) character
     private readonly string allowedHashes;
 
-    private bool IsAllowed(string hash) => $"|{allowedHashes}|".Contains($"|{hash}|");
+    private bool IsAllowed(string hash) => ContainsOrdinal($"|{allowedHashes}|", $"|{hash}|");
 
     public EnsureCode(string allowedHashes)
     {
@@ -29,7 +31,7 @@ public class EnsureCode : Attribute
     {
         var reflectedType = new StackTrace().GetFrame(1).GetMethod().ReflectedType;
         if (reflectedType == null)
-            throw new Exception("Cannot determine the caller's assembly");
+            throw new InvalidOperationException("Cannot determine the caller's assembly");
 
         var callingAssembly = reflectedType.Assembly;
         return Verify(callingAssembly);
@@ -66,13 +68,15 @@ public class EnsureCode : Attribute
 
         var patchType = patchMethod.DeclaringType;
         if (patchType == null)
-            throw new Exception($"Method info has no DeclaringType: {patchMethod.Name}");
+            throw new InvalidOperationException(
+                $"Method info has no DeclaringType: {patchMethod.Name}"
+            );
 
         var patchedType =
             methodPatch.info.declaringType
             ?? patchType.GetCustomAttributes<HarmonyPatch>().FirstOrDefault()?.info.declaringType;
         if (patchedType == null)
-            throw new Exception(
+            throw new InvalidOperationException(
                 $"Could not determine the patched type for patch method {patchType.Name}.{patchMethod.Name}"
             );
 
@@ -119,13 +123,13 @@ public class EnsureCode : Attribute
         }
 
         if (patchedMethod == null && patchedConstructor == null)
-            throw new Exception(
+            throw new InvalidOperationException(
                 $"Could not get patched method information for {patchType.Name}.{patchMethod.Name}"
             );
 
         var methodBodyHash = (
             patchedMethod != null ? patchedMethod.HashBody() : patchedConstructor.HashBody()
-        ).ToString("x8");
+        ).ToString("x8", CultureInfo.InvariantCulture);
         if (IsAllowed(methodBodyHash))
             yield break;
 

@@ -1,8 +1,9 @@
 # Essentials
 
-Essentials is a Space Engineers dedicated server plugin for Magnetar. It bundles
-common quality-of-life server behaviour, configured through the Magnetar
-`PluginSdk` with the UI rendered by Quasar from the generated schema.
+Essentials is a Space Engineers dedicated server plugin for Magnetar with a
+companion Quasar UI plugin and a Discord bot. Player commands live under `!ess`
+and every Moderator-or-higher command under `!ess admin`; there are no aliases,
+legacy roots or short forms.
 
 Version 1.1.3 and later need Space Engineers 1.211.018 or later.
 
@@ -10,11 +11,26 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
 
 - **Auto commands** — timed, scheduled and triggered server command sequences:
   restart/shutdown countdowns, cleanup passes, MOTD reminders, player votes, and
-  shell-script hooks. See [Docs/AutoCommands.md](Docs/AutoCommands.md).
-- **Server control** — save, reload config, restart and stop, with `!ess` chat
-  commands and warning sequences.
+  shell-script hooks. Sim speed events (an auto command with the Simulation speed trigger,
+  optionally with hysteresis) have their own **Sim Speed** tab in the Quasar page. See
+  [Docs/AutoCommands.md](Docs/AutoCommands.md).
+- **Server control** — save, reload config, restart and stop, with `!ess admin`
+  chat commands and warning sequences.
 - **MOTD** — connect messages and a Steam-overlay URL, with first-time variants.
-- **Ship fixer** — cut/paste a grid to clear physics issues, with cooldowns.
+- **Homes** — quick travel with a cooldown, optional enemy-proximity block,
+  per-rank limits, admin list/delete commands and a Quasar backup/restore.
+  In a cluster the homes live in the cluster's shared storage, so every node
+  sees the same homes.
+- **Ship fixer** — cut/paste a grid to clear physics issues, with cooldowns. The
+  base command preserves ownership; `!ess fixship transfer` and the admin forms
+  transfer ownership and PCU. Voxels and stations keep their position; moving
+  ships use a safe spawn search unless `AlwaysRespawnInPlace` is set. Pilots are
+  always ejected.
+- **Command permissions** — per-player, per-game-role and per-Discord-role rules,
+  enforced before the command runs.
+- **Discord** — a `/essentials` slash command with autocomplete, role rules and
+  confirmation buttons, plus a filtered log relay of every Magnetar plugin's log that posts
+  under the server's name and sends long entries in full. No webhooks; the Quasar bot posts.
 - **Voxel deformation controls** — independent switches for missile, meteor and
   grid collision voxel cutouts.
 - **Combat regions** — standalone admins can protect large spheres and boxes from
@@ -28,18 +44,21 @@ See [Docs/](Docs/README.md) for the full documentation and the
 
 ## Command Coverage
 
-Essentials currently exposes **170** `!ess` chat commands plus the legacy
-top-level `!stone` command and the short forms `!fixship`, `!fixshipmod`,
-`!fixshipmodid` and `!reload`. The complete command reference lives in
-[Docs/Commands.md](Docs/Commands.md); the main groups are:
+Essentials exposes **207** commands: 40 player commands under `!ess` and 167
+admin commands under `!ess admin`. The complete, generated command reference
+lives in [Docs/Commands.md](Docs/Commands.md); the main groups are:
 
 - **Admin/player QoL** — MOTD, stats, player count, player list, promote level,
   reserved slots, item give, kick/ban/unban, teleport, mute/unmute and private
-  messages.
+  messages. Kick, ban, mute and setrank are refused against a player of the same or a
+  higher rank, and so are the other commands that teleport, kill, eject, rename,
+  remove, convert, unprotect or take the grids of such a player; commands that act on
+  many players or many grids, including `admin blocks off` and `admin grids static large`,
+  skip them (see [Docs/](Docs/README.md)).
 - **Lookup/admin info** — `getsteamid`, `listids`, `listnames`, `updatename`,
   `lastlogin`, `isnpc`, `getfacid` and `worldpcu`.
 - **Homes & info** — `home add`, `home del`, `home list`, `home goto` and
-  `info list`.
+  `info list` and `info <name>`.
   In a cluster a player's homes are one record per player in the cluster's
   shared storage (`homes/<steam id>.xml`), the same on every node: the shared
   directory on one Host, or the cluster's storage service on several Hosts,
@@ -49,6 +68,8 @@ top-level `!stone` command and the short forms `!fixship`, `!fixshipmod`,
 - **Auto commands & voting** — `runauto`, `cancelauto`,
   `admin cancelautobyindex`, `listauto`, `vote`, `vote yes`, `vote no`,
   `vote list`, `vote cancel`, `vote debug` and `vote reset`.
+- **Presets** — saved `runpreset` / `runcleanup` block and cleanup operations
+  with per-item delays and cleanup conditions, listing and cancellation.
 - **Cleanup & world maintenance** — cleanup scan/list/delete, floating object
   cleanup, identity clean/purge/clear, reputation wipe, faction clean/remove/info
   and sandbox cleanup.
@@ -115,19 +136,38 @@ Builds deploy nothing by default. To copy the build into `<MagnetarData>/Local`,
 
 ## Project Layout
 
-- `ServerPlugin` contains the Magnetar plugin entry point.
-- `Shared` contains common plugin code, configuration, logging, and Harmony patches.
+- `ServerPlugin` contains the Magnetar plugin entry point and feature code.
+- `Shared` contains common plugin code, configuration, logging, core helpers and Harmony patches.
+- `QuasarPlugin/Essentials.Quasar` is the Quasar worker adapter: companion channel, Discord commands and the authorized browser SDK operations.
+- `QuasarPlugin/Essentials.Quasar.Browser` is the Quasar 1.7 WebAssembly browser assembly holding the admin page.
+- `Contracts/EssentialsQuasarUi.cs` holds the DTOs and operation names shared by those two assemblies.
+- `tests/Essentials.Tests` contains the C# unit tests; `tests/regions` the region tests; `tests/test_commands_doc.py` checks the generated command reference.
 - `Essentials.xml` is the MagnetarHub plugin registration template.
+- `quasar-plugin.json` is the Quasar plugin descriptor.
+
+## Unit tests
+
+The C# tests cover command paths, permission precedence, the permission guard through the
+host dispatcher, configuration validation, legacy config import, the scheduler, homes sync and
+the Quasar page's operations:
+
+```powershell
+./scripts/test.ps1          # Linux and macOS: ./scripts/test.sh
+```
+
+That builds the solution, runs the unit and region tests and the static checks. See
+[tests/README.md](tests/README.md) for the prerequisites and the review script.
 
 ## Documentation
 
 - [Documentation index](Docs/README.md)
 - [Auto Commands](Docs/AutoCommands.md) — scheduled/triggered command sequences
 - [Chat Commands](Docs/Commands.md) — the full `!ess` command reference
+- [Migrating](Docs/Migration.md) — moving from Sens Essentials, the previous Essentials or Senxs Utilities
 
 ## Configuration
 
-Server configuration lives in `Shared/Config` and uses Magnetar `PluginSdk`.
+Server configuration lives in `ServerPlugin/Config` and uses Magnetar `PluginSdk`.
 The `PluginConfig` defaults are applied by the dedicated server plugin, and the
 editor UI is rendered by Quasar from the generated schema. See the
 [documentation index](Docs/README.md) for a tab-by-tab overview.
@@ -136,6 +176,11 @@ A standalone server keeps the settings in `Essentials.cfg` in its data folder. O
 cluster the nodes take the values the cluster staged instead and never read that file, so
 change them in Quasar.
 
+The Quasar UI plugin requires **Quasar 1.7.0 or newer**. Its page is a separate
+WebAssembly browser assembly (`Essentials.Quasar.Browser.dll`); the worker adapter
+keeps game state, files, Discord and authorization, and exposes only the browser
+SDK operations the page needs.
+
 ## Compatibility
 
 Use the `EnsureCode` attribute on Harmony patch methods to safely skip loading the plugin when patched game code changes after a Space Engineers update.
@@ -143,97 +188,23 @@ The logged hash can be copied back into the attribute after validating a new gam
 
 ## Tests
 
-`tests/` holds an in-game test suite. It starts a Magnetar server with this working copy
-of the plugin, joins it with two headless game clients and drives them through the
-[Remote plugin](https://github.com/CometWorks/remote). Player A is an administrator.
-Player B has no rights and shares a faction with player C, who never joins. The tests
-type the chat commands, read what each client gets back (replies, broadcasts, HUD
-notifications) and check the result on the server: grids, blocks, inventories, balances,
-voxels, identities, factions, and the files the plugin writes. It runs on Linux only.
+| Check | Where | Run |
+|---|---|---|
+| C# unit tests (command paths, permissions, the permission guard, config validation and import, the scheduler, homes sync, the Quasar page's operations) | `tests/Essentials.Tests` | `dotnet test tests/Essentials.Tests/Essentials.Tests.csproj` |
+| Region geometry, proximity and world-save tests, no game session needed | `tests/regions` | `dotnet test tests/regions/Regions.Tests.csproj` |
+| Static checks: command surface, generated command reference, README counts, source rules | `scripts/static_checks.py` | `python scripts/static_checks.py` |
+| Command reference matches the source | `tests/test_commands_doc.py` | `uv run pytest` |
+| Shell lint (`shellcheck`, or its public Docker image when it is not installed) | every `*.sh`, `tests/docker/scripts/e2e-prepare` | `bash scripts/shellcheck.sh` |
+| Docker end-to-end suite against the newest Quasar and Magnetar: a headless Dedicated Server driven over HTTP and the server console, plus a headless browser (Playwright, axe) on the Essentials page | `tests/e2e`, `tests/e2e/ui`, `tests/docker` | `./tests/docker/run.ps1` (Linux and macOS: `bash tests/docker/run.sh`), needs only Docker |
 
-The region geometry, proximity and world-save tests can also run without a game session:
-`dotnet test tests/regions/Regions.Tests.csproj` uses the same Dedicated Server assembly path as the plugin build.
+`./scripts/test.ps1` (Linux and macOS: `./scripts/test.sh`) lints the shell scripts, builds the solution and
+runs the first three. See [tests/README.md](tests/README.md) for the prerequisites.
 
-What it covers:
-
-- Every command against its permission level, read from the source: B is refused
-  everything above None and the refusal reaches only B; B promoted to Moderator,
-  SpaceMaster and Admin (`test_permissions.py`)
-- say, broadcast, notify, save, reload and `!reload` (`test_server_control.py`)
-- Auto commands: runauto, listauto, cancelauto, cancel by index, every step action with
-  delays and shell scripts, the Timed, Scheduled, PlayerCount, GridCount and SimSpeed
-  triggers, and votes (`test_auto_commands.py`)
-- Restart and shutdown sequences, restart and stop at once, the OnStart trigger, config,
-  homes and grids across a restart, and a broken config file (`test_lifecycle.py`)
-- Kick, ban, unban and the MOTD on joining (`test_joining.py`)
-- MOTD, stats, player count and list, the id and name lookups, promote levels, reserved
-  slots, item gifts, chat mutes, private messages and teleports (`test_players.py`)
-- Homes and info commands (`test_homes_info.py`)
-- Every cleanup condition, confirmations, piloted grids, logical groups and floating
-  objects (`test_cleanup.py`)
-- Identity clean, purge and clear, rep wipe, faction clean, remove and info, sandbox
-  clean (`test_world_maintenance.py`)
-- Voxel resets on a procedural asteroid and the missile, meteor and grid collision
-  protection switches (`test_voxels.py`)
-- Blocks on, off and remove by type, subtype and category (`test_blocks.py`)
-- Entities and grids commands, grid conversion, protection, convert, gridtype and
-  `!stone` (`test_grids.py`)
-- Safe zones, GPS signals and NPC economy stations (`test_zones_stations.py`)
-- The economy commands and SpaceCredit items (`test_economy.py`)
-- The ship fixer and its options (`test_shipfixer.py`)
-- PCU and ownership reports, claim, grid sales, rename and transfers (`test_pcu.py`)
-
-Behavior the plugin documents but doesn't have yet, and bugs found by the suite, are
-strict xfails that name their ticket, so a fix shows up as an unexpected pass.
-
-Not covered: mission screens (the MOTD, `!ess help` and dialogs fall back to chat because
-the clients run without MagnetarMod), the Steam overlay URL, planet resets (the test
-world has no planets), PCU transfer limits (block limits are off in the test world), the
-Block Limits plugin bridge and the Quasar config UI.
-
-The test world is the game's Empty World with the test players and the faction, and no
-grids. `tests/probe` is a test-only server plugin the server loads next to Essentials: it
-spawns the grids each test needs (`tests/prefabs.py`), makes identities, factions,
-asteroids and safe zones, reports the state of the world on the server and puts a new
-config into the running plugin. Between tests it resets the world in one command: no grids,
-GPS entries or other characters, the default config, the plugin's cooldowns,
-confirmations, mutes, homes and votes forgotten, and both players at home. So the server
-restarts only in `test_lifecycle.py`.
-
-### Running
-
-You need the Space Engineers client and Dedicated Server from Steam, Magnetar and Pulsar
-installed, [uv](https://docs.astral.sh/uv/), and working copies of
-[Remote](https://github.com/CometWorks/remote) and
-[DirectTransport](https://github.com/CometWorks/direct-transport). The rig takes the
-ports, client ids and folders from a test slot of the `se` workspace
-(`testing/parallel-test-work`), and waits for free memory before each process it starts.
-
-```bash
-uv run pytest -n 6
-```
-
-`-n` is the number of rigs that run side by side, each a server and two clients on a
-slot of its own, with about 5 GB of RAM per rig. The memory guard starts the processes
-20 seconds apart, so the last rig is up after about 6 minutes; the first ones start on
-the tests meanwhile. A full run with `-n 6` takes about 15 minutes on a 32-core machine with
-128 GB of RAM. Without `-n`, one rig runs all the tests in turn.
-
-Where GitHub's API rate limits Magnetar, export `PULSAR_GITHUB_TOKEN` for it to download
-its hub plugins with. `!fixship` with a grid name needs a Magnetar newer than 2.4.3.4.
-
-`tests/rig.py` lists the environment variables that point the rig at other installations
-and working copies. To keep the server and clients running between runs while you work
-on a test:
-
-```bash
-uv run python tests/session.py start
-ES_ATTACH=1 ES_KEEP=1 uv run pytest tests/test_cleanup.py
-uv run python tests/session.py stop
-```
-
-`tests/managed` holds a separate check on a real Quasar cluster: staged settings off the
-defaults must not cost the nodes their admission. See [its README](tests/managed/README.md).
+The Docker end-to-end suite is not part of `./scripts/test.ps1`; see [tests/docker/README.md](tests/docker/README.md).
+No test here drives a game client: there is no simulated game input and no fake player, and this project does
+not ship or depend on a tool that automates gameplay. The browser layer only drives the Essentials web page of
+Quasar, headless, inside the test container. Behaviour that needs a player's own character is checked by hand on
+a test server.
 
 ## Publishing
 

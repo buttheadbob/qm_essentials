@@ -1,0 +1,141 @@
+@namespace EssentialsQuasar.Pages
+
+<div class="ess-segmented" role="group" aria-label="Instruction topics">
+    @foreach (string topic in Topics)
+    {
+        <button type="button" class="ess-segment @(_topic == topic ? "is-active" : "")"
+                aria-pressed="@(_topic == topic)" @onclick="() => _topic = topic">
+            @topic
+        </button>
+    }
+</div>
+
+<section class="ess-card" style="margin-top: .8rem; padding: .85rem 1.1rem; line-height: 1.55;">
+    @switch (_topic)
+    {
+        case "Getting started":
+            <h3>Editing the configuration</h3>
+            <p>Choose a server at the top, then use the <strong>Config</strong> tab. It shows the settings saved on that server. Nothing is sent until you click <strong>Apply changes</strong>: the server checks the whole config first and refuses it, listing every problem, when anything is wrong. <strong>Validate saved config</strong> checks what is already on the server, not your edits. <strong>Reset</strong> goes back to the server's config and <strong>Reload</strong> reads it again.</p>
+            <ul>
+                <li>Search finds a setting by name, label or description. The list on the left jumps to a section.</li>
+                <li>Lists have <strong>Add</strong>, <strong>Clone</strong> and a trash button. A clone gets a unique name; a cloned auto command starts disabled.</li>
+                <li>Time fields are <code>HH:MM:SS</code>, or <code>D:HH:MM:SS</code> with days in front. <code>24:00:00</code> is 24 hours. A time that cannot be read stops its command or preset instead of counting as zero.</li>
+                <li>Leaving the page, switching server or reloading with unsaved edits asks you first.</li>
+            </ul>
+            <h3>Chat commands</h3>
+            <p>Players use <code>!ess &lt;command&gt;</code>; Moderators and above use <code>!ess admin &lt;command&gt;</code>. The <strong>Commands</strong> tab lists every registered command with its permission level and runs one as the server console.</p>
+            <ul>
+                <li><code>!ess admin runauto &lt;name&gt;</code>, <code>cancelauto &lt;name&gt;</code>, <code>listauto</code>: start, cancel and list auto commands.</li>
+                <li><code>!ess admin runpreset &lt;name&gt;</code> and <code>runcleanup &lt;name&gt;</code>: run a block or a cleanup preset.</li>
+                <li><code>!ess admin configcheck</code>: validate the running config.</li>
+                <li><code>!ess admin permissions list</code>, <code>on</code>, <code>off</code>: command permission rules.</li>
+                <li><code>!ess admin discord</code> and <code>!ess admin discord test [handler]</code>: Discord log handlers.</li>
+            </ul>
+            break;
+
+        case "Auto commands":
+            <h3>Auto commands</h3>
+            <p>An auto command has a name, a trigger that decides when it starts, and an ordered list of steps. A fresh install has none. Add them in <strong>Auto Commands</strong> on the Config tab; the <strong>Automation</strong> tab shows what is scheduled and running.</p>
+            <ul>
+                <li><strong>Trigger.</strong> Disabled (only runs when started by name), OnStart, Timed (every <code>Interval</code>), Scheduled (time of day and days of the week), Vote, PlayerCount, GridCount and SimSpeed.</li>
+                <li><strong>Steps.</strong> Each step has an action: Command (an <code>!ess</code> command line), Announce (chat), Notify (on-screen), Save, ReloadConfig, Restart, Stop, RunAuto (start another auto command) or None. The first step runs at once and its <strong>Delay</strong> is the wait before the next.</li>
+                <li><strong>Command steps</strong> run only this plugin's <code>!ess</code> commands, as the server.</li>
+                <li><strong>Shell script.</strong> A step can run a script first; the sequence waits for it without blocking the server. A timeout bounds a hung script.</li>
+                <li>A command with a problem (no steps, an unreadable time) does not run; <code>!ess admin listauto</code> and the Automation tab say why.</li>
+            </ul>
+            <h3>Example: nightly restart</h3>
+            <p>Trigger Scheduled at <code>04:00:00</code>, every day. Step 1: Announce "Server restarts in 5 minutes", delay <code>00:04:00</code>. Step 2: Announce "Server restarts in 1 minute", delay <code>00:01:00</code>. Step 3: Restart.</p>
+            <h3>Restart and shutdown sequences</h3>
+            <p>Set <strong>OnRestartSequence</strong> or <strong>OnShutdownSequence</strong> to the name of an auto command that ends with Restart or Stop. <code>!ess admin restart</code> and <code>stop</code> then run that countdown; adding <code>now</code> skips it.</p>
+            <h3>Votes</h3>
+            <p>A Vote command starts with <code>!ess vote &lt;name&gt;</code>. It lasts its <code>Interval</code>, passes when yes votes reach <code>TriggerRatio</code> of the players online at the end, and <code>TriggerCount</code> is the seconds before the same player may start another vote.</p>
+            break;
+
+        case "Sim speed":
+            <h3>Sim speed events</h3>
+            <p>The <strong>Sim Speed</strong> tab edits the auto commands whose trigger is SimSpeed. It is a filtered view of the same list, so changes made there appear on the Config tab and the other way round.</p>
+            <ul>
+                <li><strong>Compare</strong> and <strong>Threshold Ratio</strong>: Less than 0.4 means "below 40%".</li>
+                <li><strong>Duration</strong>: how long sim speed must stay past the threshold before the steps run. A short dip starts nothing.</li>
+                <li><strong>Cooldown</strong>: the least time between two runs, counted from the end of a run. The duration is counted after the cooldown has passed.</li>
+                <li><strong>Hysteresis</strong> (optional): after a run, sim speed must first recover past the Recovery Ratio (0.7 when unset) before the event can run again. Start with Duration and Cooldown and add it only if runs keep repeating.</li>
+            </ul>
+            <p>Example: Less than 0.4, duration <code>00:00:10</code>, cooldown <code>00:10:00</code>, one step that runs a cleanup preset. It runs at most once every ten minutes, and only when sim speed stayed under 40% for ten seconds.</p>
+            break;
+
+        case "Presets and cleanup":
+            <h3>Block presets</h3>
+            <p>A block preset turns blocks on, turns them off or removes them across the server. Give it a name and an action, add items that select blocks by type, subtype or general category, and optionally add conditions that limit which grids are touched. Each item runs as one server command; an item's delay is the wait after it. Run it with <code>!ess admin runpreset &lt;name&gt;</code> or as a step of an auto command.</p>
+            <h3>Cleanup presets</h3>
+            <p>A cleanup preset deletes grids, or floating objects, by condition. Targets are conditions that each run as their own pass; conditions are added to every target; <strong>Apply to all</strong> runs once with only the conditions. Run it with <code>!ess admin runcleanup &lt;name&gt;</code> or from an auto command. <code>!ess admin cleanup help</code> lists the condition names and their parameters.</p>
+            <ul>
+                <li>A condition that is unknown or has a parameter that cannot be read stops the preset; <code>!ess admin configcheck</code> reports it.</li>
+                <li>Deleting is permanent. Try a condition with <code>!ess admin cleanup scan</code> first.</li>
+                <li>Grids of players with the same or a higher rank than the caller are skipped. The console, which runs auto commands, is never restricted.</li>
+            </ul>
+            <p>The <strong>Cleanup</strong> tab of the config sets the empty-backpack limit and the notifications shown to players who look at a matching grid.</p>
+            break;
+
+        case "Permissions":
+            <h3>Command permissions</h3>
+            <p>Rules on the <strong>Permissions</strong> tab allow or deny commands for a player (name or Steam ID), a game rank, or a Discord role. They apply only while <strong>Enable command permissions</strong> is on, which it is not by default.</p>
+            <ul>
+                <li>A rule names a command path without the <code>!</code>, for example <code>admin fixship</code>. A trailing <code>*</code> covers everything below it and <code>*</code> alone covers every command.</li>
+                <li>The longest matching path wins and Deny wins a tie. <strong>Scope</strong> chooses game chat, Discord or both.</li>
+                <li>An Allow rule gives a player one command even below its rank, never above Admin. A rule of <code>*</code> with Allow lends every command up to Admin.</li>
+                <li>Owners and the console are never restricted, and <code>!ess admin permissions ...</code> always works for Admins, so a bad rule can be removed. <code>!ess help</code> is never restricted.</li>
+                <li>Apart from the rules, commands that act on a player of the same or a higher rank than the caller refuse to, and say so.</li>
+            </ul>
+            break;
+
+        case "Discord":
+            <h3>Log relay</h3>
+            <p>The relay posts log entries to Discord channels through Quasar's bot. There are no webhooks, so Quasar and a connected bot are needed. On the <strong>Discord</strong> tab switch the relay on and add one handler per channel.</p>
+            <ul>
+                <li>A handler needs a numeric <strong>channel ID</strong> before it posts anything. A new handler starts on, from Warning to Fatal.</li>
+                <li>Levels and the logger filters decide what a handler gets; an entry goes to every handler that wants it. Logger names are separated by commas and a trailing <code>*</code> matches by prefix.</li>
+                <li>The rate limit is seconds between two messages in one channel; entries over it are dropped and the channel is told how many.</li>
+                <li>Every post starts with the server's name, so several servers can share a channel. Pings show the mention but notify nobody.</li>
+            </ul>
+            <h3>Trying it</h3>
+            <p>On the <strong>Logs</strong> tab each handler saved on the server has a <strong>Send test</strong> button, and one button tests every handler. A test ignores levels, the rate limit and the on/off switch, and says whether Discord accepted it. Apply the config first: a test uses the handlers saved on the server. <strong>Drain</strong> takes entries out of the server's buffer so you can read them or post them by hand.</p>
+            <p>The <code>/essentials</code> Discord command offers some of these server actions from Discord, for the server you choose.</p>
+            break;
+
+        case "Profiles":
+            <h3>Config profiles</h3>
+            <p>A profile is a named copy of the whole config, kept beside Quasar. <strong>Save profile</strong> stores the editor as it is, <strong>Load</strong> puts a profile into the editor (it is not applied until you click Apply changes), and <strong>Rename</strong>, <strong>Duplicate</strong> and <strong>Delete</strong> manage them.</p>
+            <ul>
+                <li>If someone else saved the profile after you opened it, your save is refused and you are offered a reload.</li>
+                <li><strong>Apply automatically</strong> assigns the profile to the selected server, or to every node of its cluster. After you confirm, Quasar replaces that server's settings with the profile at once, sends it again whenever the profile is saved, and sends it when the server first connects. Edits made on the server stay until the next send.</li>
+                <li>The status table lists each connected server with its profile and whether the last send was applied, is waiting, or failed and why. A failed send is retried every five minutes.</li>
+            </ul>
+            break;
+
+        case "Migration":
+            <h3>Moving from another plugin</h3>
+            <p>On the first start with no Essentials config, the server looks for the config of Sens Essentials, the previous Essentials or Senxs Utilities and imports it. The <strong>Migration</strong> tab does the same on demand: <strong>Find legacy configs</strong>, pick one, <strong>Check</strong>, then <strong>Import</strong>.</p>
+            <ul>
+                <li>Check changes nothing. Import saves the new config, reads it back, applies it to the running server and only then archives the old file.</li>
+                <li>The report lists what was imported and what was skipped. <strong>Warnings</strong> are things that came over changed or need your attention, such as Discord handlers that import switched off with no channel. <strong>Errors</strong> keep the old file and import nothing.</li>
+                <li>Auto commands that run old command lines, such as <code>!say</code>, must be edited to the <code>!ess admin</code> form.</li>
+            </ul>
+            break;
+    }
+</section>
+
+@code {
+    private static readonly string[] Topics =
+    [
+        "Getting started",
+        "Auto commands",
+        "Sim speed",
+        "Presets and cleanup",
+        "Permissions",
+        "Discord",
+        "Profiles",
+        "Migration",
+    ];
+
+    private string _topic = Topics[0];
+}
