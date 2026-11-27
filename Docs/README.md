@@ -2,17 +2,6 @@
 
 Documentation for the Essentials Magnetar server plugin for Space Engineers.
 
-## Plans
-
-- **[Essentials + Sens Essentials Merge Plan](Plans/EssentialsMerge/README.md)** —
-  the plan for merging Sens Essentials into this plugin, including the
-  `!ess` / `!ess admin` command split, shared config model, native Quasar UI,
-  Discord bot, permissions and migration. Start with
-  [Handover.md](Plans/EssentialsMerge/Handover.md) for the current state.
-
-The pages below describe the current plugin. Where the merge plan
-differs, the plan documents win.
-
 ## Contents
 
 - **[Auto Commands](AutoCommands.md)** — timed, scheduled and triggered server

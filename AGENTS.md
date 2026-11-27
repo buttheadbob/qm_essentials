@@ -15,16 +15,11 @@ Also, read the project's `README.md` to understand its purpose and context.
 
 ## Current project state
 
-A merge of Sens Essentials into this repository is in progress; Sens Essentials
-is removed after parity. Read
-`Docs/Plans/EssentialsMerge/Handover.md` first, then
-`Docs/Plans/EssentialsMerge/README.md`. The plan documents are the source of
-truth for the merge where they differ from the pre-merge docs.
+Sens Essentials has been merged into this plugin; the command surface is
+`!ess <player command>` and `!ess admin <admin command>`.
 
-Important rules for this work:
+Rules for this code:
 
-- Do not push commits, merges or branches to any remote or upstream. All work is
-  local.
 - The command surface is `!ess <player command>` and `!ess admin <admin command>`
   only. No aliases, legacy roots or short forms.
 - Features live in `ServerPlugin/Features/<Group>/`; one file per feature by
