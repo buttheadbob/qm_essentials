@@ -22,10 +22,10 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
   In a cluster the homes live in the cluster's shared storage, so every node
   sees the same homes.
 - **Ship fixer** — cut/paste a grid to clear physics issues, with cooldowns. The
-  base command preserves ownership; `!ess fixship transfer` and the admin forms
-  transfer ownership and PCU. Voxels and stations keep their position; moving
-  ships use a safe spawn search unless `AlwaysRespawnInPlace` is set. Pilots are
-  always ejected.
+  base command (`!fixship` or `!ess fixship`) preserves ownership;
+  `!ess fixship transfer` and the admin forms transfer ownership and PCU.
+  Voxels and stations keep their position; moving ships use a safe spawn search
+  unless `AlwaysRespawnInPlace` is set. Pilots are always ejected.
 - **Command permissions** — per-player, per-game-role and per-Discord-role rules,
   enforced before the command runs.
 - **Discord** — a `/essentials` slash command with autocomplete, role rules and
@@ -36,8 +36,8 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
 - **Combat regions** — standalone admins can protect large spheres and boxes from
   firing and incoming vanilla ammunition. Players receive proximity and crossing notices.
   The updated Magnetar companion mod draws nearby borders with configurable safe-zone skins, pattern size and visibility distance. See the [region commands](Docs/Commands.md#admin-commands).
-- **Blocks, economy, PCU/ownership transfer, Stone cleanup, grid conversion,
-  safezone, GPS and station maintenance** utilities.
+- **Blocks, economy, PCU/ownership transfer, Stone cleanup (`!stone`),
+  grid conversion, safezone, GPS and station maintenance** utilities.
 
 See [Docs/](Docs/README.md) for the full documentation and the
 [chat command reference](Docs/Commands.md).

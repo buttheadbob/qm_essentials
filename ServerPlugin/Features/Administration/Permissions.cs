@@ -8,6 +8,7 @@ using HarmonyLib;
 using PluginSdk.Commands;
 using ServerPlugin.Ports;
 using Shared.Config;
+using Shared.Tools;
 using VRage.Game.ModAPI;
 using static ServerPlugin.InvariantText;
 
@@ -698,6 +699,8 @@ internal static class CommandPermissionPatch
     [ThreadStatic]
     private static LentRun pending;
 
+    [EnsureCodeTarget(typeof(CommandDispatcher), nameof(CommandDispatcher.Handle))]
+    [EnsureCode("81a0dfca")]
     public static bool Prefix(CommandDispatcher __instance, object[] __args, ref bool __result)
     {
         try
