@@ -31,15 +31,15 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
             return error;
 
         int maxHomes = GetHomeLimit();
-        return HomeStore.TryAdd(
+        var context = Context;
+        HomeStore.Add(
             Context.Caller.SteamId,
             homeName,
             player.GetPosition(),
             maxHomes,
-            out error
-        )
-            ? "Home successfully added."
-            : error;
+            why => context.Respond(why ?? "Home successfully added.")
+        );
+        return null;
     }
 
     [Command("home del", "Delete a saved home.")]
@@ -52,9 +52,21 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
         if (Context.Caller.IsConsole || Context.Caller.SteamId == 0)
             return "Only players can use homes.";
 
-        return HomeStore.TryRemove(Context.Caller.SteamId, homeName)
-            ? "Home successfully removed."
-            : "The stated home does not exist.";
+        var context = Context;
+        HomeStore.Remove(
+            Context.Caller.SteamId,
+            homeName,
+            (removed, why) =>
+                context.Respond(
+                    why
+                        ?? (
+                            removed
+                                ? "Home successfully removed."
+                                : "The stated home does not exist."
+                        )
+                )
+        );
+        return null;
     }
 
     [Command("home list", "List your saved homes.")]
@@ -67,10 +79,20 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
         if (Context.Caller.IsConsole || Context.Caller.SteamId == 0)
             return "Only players can use homes.";
 
-        List<string> homes = HomeStore.List(Context.Caller.SteamId);
-        return homes.Count == 0
-            ? "You do not have any homes."
-            : "List of homes: " + string.Join(", ", homes);
+        var context = Context;
+        HomeStore.List(
+            Context.Caller.SteamId,
+            (homes, why) =>
+                context.Respond(
+                    why
+                        ?? (
+                            homes.Count == 0
+                                ? "You do not have any homes."
+                                : "List of homes: " + string.Join(", ", homes)
+                        )
+                )
+        );
+        return null;
     }
 
     [Command("home goto", "Teleport to a saved home.")]
@@ -91,7 +113,11 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
 
         PluginConfig config = Plugin.Instance?.PluginConfig;
         DateTime now = DateTime.UtcNow;
-        if (config?.HomeCooldownSeconds > 0 && HomeCooldowns.TryGetValue(Context.Caller.SteamId, out DateTime until) && until > now)
+        if (
+            config?.HomeCooldownSeconds > 0
+            && HomeCooldowns.TryGetValue(Context.Caller.SteamId, out DateTime until)
+            && until > now
+        )
         {
             int remaining = (int)Math.Ceiling((until - now).TotalSeconds);
             return Inv($"Home teleport is on cooldown for {remaining} seconds.");
@@ -100,16 +126,48 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
         if (config?.EnableHomeCombatBlock == true && EnemyNearby(player, config.HomeEnemyDistance))
             return "You cannot teleport home while enemies are nearby.";
 
-        if (!HomeStore.TryGet(Context.Caller.SteamId, homeName, out Vector3D targetPosition))
-            return "The stated home does not exist.";
+        ulong steamId = Context.Caller.SteamId;
+        long identityId = Context.Caller.IdentityId;
+        var context = Context;
+        HomeStore.Get(
+            steamId,
+            homeName,
+            (position, why) =>
+            {
+                if (why != null || position == null)
+                {
+                    context.Respond(why ?? "The stated home does not exist.");
+                    return;
+                }
 
-        MyVisualScriptLogicProvider.SetPlayersPosition(Context.Caller.IdentityId, targetPosition);
-        player.Character?.Physics?.ClearSpeed();
+                MyPlayer current = Utilities.GetPlayerByIdentityId(identityId);
+                if (current?.Character == null)
+                {
+                    context.Respond("You need to spawn into a character first.");
+                    return;
+                }
 
-        if (config?.HomeCooldownSeconds > 0)
-            HomeCooldowns[Context.Caller.SteamId] = now.AddSeconds(config.HomeCooldownSeconds);
+                if (
+                    current.Controller?.ControlledEntity is MyCockpit
+                    || current.Character.UsingEntity is MyCockpit
+                )
+                {
+                    context.Respond("You cannot use !ess home while in control of a grid.");
+                    return;
+                }
 
-        return $"Teleported to '{homeName}'.";
+                MyVisualScriptLogicProvider.SetPlayersPosition(identityId, position.Value);
+                current.Character.Physics?.ClearSpeed();
+
+                if (config?.HomeCooldownSeconds > 0)
+                    HomeCooldowns[steamId] = DateTime.UtcNow.AddSeconds(
+                        config.HomeCooldownSeconds
+                    );
+
+                context.Respond($"Teleported to '{homeName}'.");
+            }
+        );
+        return null;
     }
 
     private int GetHomeLimit() => HomeLimits.ForPlayer(Context.Caller.SteamId);
@@ -131,7 +189,12 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
                 continue;
             if (other.Character == null || other.Character.IsDead || other.Character.MarkedForClose)
                 continue;
-            if (Vector3D.DistanceSquared(other.Character.PositionComp.GetPosition(), position) > distanceSquared)
+            if (
+                Vector3D.DistanceSquared(
+                    other.Character.PositionComp.GetPosition(),
+                    position
+                ) > distanceSquared
+            )
                 continue;
 
             MyFaction otherFaction = MySession.Static.Factions.TryGetPlayerFaction(
@@ -164,24 +227,26 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
         if (!TryResolvePlayer(playerName, out PlayerLookup player))
             return $"Player '{playerName}' not found.";
 
-        List<string> homes = HomeStore.List(player.SteamId);
-        if (homes.Count == 0)
-            return $"Player '{player.DisplayName}' has no homes.";
+        var context = Context;
+        HomeStore.List(
+            player.SteamId,
+            (homes, why) =>
+            {
+                if (why != null)
+                {
+                    context.Respond(why);
+                    return;
+                }
 
-        List<string> lines = new List<string>
-        {
-            $"Homes of {player.DisplayName} ({player.SteamId}):",
-        };
-        foreach (string name in homes)
-        {
-            lines.Add(
-                HomeStore.TryGet(player.SteamId, name, out Vector3D position)
-                    ? $"{name}: {CoordinateText.Vector(position)}"
-                    : name
-            );
-        }
-
-        return JoinWith('\n', lines);
+                context.Respond(
+                    homes.Count == 0
+                        ? $"Player '{player.DisplayName}' has no homes."
+                        : $"Homes of {player.DisplayName} ({player.SteamId}): "
+                            + string.Join(", ", homes)
+                );
+            }
+        );
+        return null;
     }
 
     [Command("admin homes delete", "Delete one of a player's saved homes.")]
@@ -200,9 +265,21 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
         if (refusal != null)
             return refusal;
 
-        return HomeStore.TryRemove(player.SteamId, homeName)
-            ? $"Deleted home '{homeName}' of {player.DisplayName}."
-            : $"Player '{player.DisplayName}' has no home named '{homeName}'.";
+        var context = Context;
+        HomeStore.Remove(
+            player.SteamId,
+            homeName,
+            (removed, why) =>
+                context.Respond(
+                    why
+                        ?? (
+                            removed
+                                ? $"Deleted home '{homeName}' of {player.DisplayName}."
+                                : $"Player '{player.DisplayName}' has no home named '{homeName}'."
+                        )
+                )
+        );
+        return null;
     }
 
     [Command("admin homes clear", "Delete every saved home of a player.")]
@@ -221,15 +298,44 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
         if (refusal != null)
             return refusal;
 
-        IReadOnlyList<string> homes = HomeStore.List(player.SteamId);
-        int removed = 0;
-        foreach (string name in homes)
+        var context = Context;
+        HomeStore.List(
+            player.SteamId,
+            (homes, why) =>
+            {
+                if (why != null)
+                {
+                    context.Respond(why);
+                    return;
+                }
+
+                RemoveNext(player, homes, 0, 0, context);
+            }
+        );
+        return null;
+    }
+
+    private static void RemoveNext(
+        PlayerLookup player,
+        IReadOnlyList<string> homes,
+        int index,
+        int removed,
+        CommandContext context
+    )
+    {
+        if (index >= homes.Count)
         {
-            if (HomeStore.TryRemove(player.SteamId, name))
-                removed++;
+            context.Respond(
+                Inv($"Deleted {removed} home(s) of {player.DisplayName}.")
+            );
+            return;
         }
 
-        return Inv($"Deleted {removed} home(s) of {player.DisplayName}.");
+        HomeStore.Remove(
+            player.SteamId,
+            homes[index],
+            (ok, _) => RemoveNext(player, homes, index + 1, removed + (ok ? 1 : 0), context)
+        );
     }
 
     [Command("info list", "List configured info commands.")]

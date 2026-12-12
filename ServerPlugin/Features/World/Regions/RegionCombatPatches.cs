@@ -7,6 +7,7 @@ using Sandbox.Game.Weapons;
 using VRage.Game.Entity;
 using VRage.Game.ModAPI;
 using VRage.Game.ObjectBuilders.Components;
+using Shared.Tools;
 using VRageMath;
 
 namespace ServerPlugin.Features.World;
@@ -24,6 +25,7 @@ public static class RegionCombatPatches
     public static class EntityAction
     {
         [HarmonyPostfix]
+        [EnsureCode("6811d65f")]
         public static void Postfix(MyEntity entity, MySafeZoneAction action, ref bool __result)
         {
             if (
@@ -46,6 +48,7 @@ public static class RegionCombatPatches
     public static class BoundsAction
     {
         [HarmonyPostfix]
+        [EnsureCode("e74d4604")]
         public static void Postfix(BoundingBoxD aabb, MySafeZoneAction action, ref bool __result)
         {
             if (__result && action.Includes(MySafeZoneAction.Shooting))
@@ -67,6 +70,7 @@ public static class RegionCombatPatches
     public static class Discharge
     {
         [HarmonyPrefix]
+        [EnsureCode("d25eb732")]
         public static bool Prefix(MyGunBase __instance, Vector3D initialPosition, MyEntity owner)
         {
             // For several fixed guns User.Weapon is the entire grid. The user itself is the block.
@@ -88,6 +92,7 @@ public static class RegionCombatPatches
     public static class BulletSpawn
     {
         [HarmonyPostfix]
+        [EnsureCode("d397dff5")]
         public static void Postfix(ref MyProjectile __instance, Vector3D origin)
         {
             if (RegionRuntime.BlocksEntry(origin, __instance.Origin))
@@ -99,6 +104,7 @@ public static class RegionCombatPatches
     public static class MissileSpawn
     {
         [HarmonyPostfix]
+        [EnsureCode("36434182")]
         public static void Postfix(Vector3D position, ref Vector3D __result)
         {
             if (RegionRuntime.BlocksEntry(position, __result))
@@ -110,6 +116,7 @@ public static class RegionCombatPatches
     public static class BulletBroadphase
     {
         [HarmonyPostfix]
+        [EnsureCode("b3ce0b45")]
         public static void Postfix(ref LineD line, ref bool __result)
         {
             if (!__result)
@@ -121,6 +128,7 @@ public static class RegionCombatPatches
     public static class BulletCollision
     {
         [HarmonyPostfix]
+        [EnsureCode("d894e6fc")]
         public static void Postfix(
             ref MyProjectile __instance,
             LineD line,
@@ -141,6 +149,7 @@ public static class RegionCombatPatches
     public static class MissileMovement
     {
         [HarmonyPrefix]
+        [EnsureCode("86b93471")]
         public static bool Prefix(
             MyMissile __instance,
             Vector3D ___m_previousPosition,
@@ -164,6 +173,7 @@ public static class RegionCombatPatches
     public static class MissileContact
     {
         [HarmonyPrefix]
+        [EnsureCode("e974e9a9")]
         public static bool Prefix(
             MyMissile __instance,
             ref MyPhysics.MyContactPointEvent value,
@@ -196,6 +206,7 @@ public static class RegionCombatPatches
         }
 
         [HarmonyPrefix]
+        [EnsureCode("305103be|5bf03ea9|c9f83249")]
         public static void Prefix(Vector3D? ___m_collisionPoint, ref Vector3D nextPosition)
         {
             if (___m_collisionPoint.HasValue)

@@ -11,6 +11,7 @@
     <AssemblyName Condition="'$(EssentialsTestIdentity)' == 'true'">Essentials.Quasar.Browser.Test</AssemblyName>
     <RootNamespace>EssentialsQuasar</RootNamespace>
     <IsPackable>false</IsPackable>
+    <QuasarUiAbstractionsProject Condition="'$(QuasarUiAbstractionsProject)' == ''">..\..\..\quasar\Quasar.Ui.Abstractions\Quasar.Ui.Abstractions.csproj</QuasarUiAbstractionsProject>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(EssentialsTestIdentity)' == 'true'">
@@ -37,6 +38,20 @@
        only the browserAssembly DLL it is given, not the worker's other assemblies. -->
   <ItemGroup>
     <Compile Include="..\..\Contracts\EssentialsQuasarUi.cs" Link="Contracts\EssentialsQuasarUi.cs" />
+  </ItemGroup>
+
+  <!-- Native Quasar controls and services. The host supplies the assembly; QuasarHub
+       passes its worker copy as -p:QuasarUiAbstractionsAssembly. A source checkout
+       builds the project instead. -->
+  <ItemGroup Condition="'$(QuasarUiAbstractionsAssembly)' != '' and Exists('$(QuasarUiAbstractionsAssembly)')">
+    <Reference Include="Quasar.Ui.Abstractions">
+      <HintPath>$(QuasarUiAbstractionsAssembly)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="('$(QuasarUiAbstractionsAssembly)' == '' or !Exists('$(QuasarUiAbstractionsAssembly)')) and Exists('$(QuasarUiAbstractionsProject)')">
+    <ProjectReference Include="$(QuasarUiAbstractionsProject)" />
   </ItemGroup>
 
 </Project>

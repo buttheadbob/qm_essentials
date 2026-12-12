@@ -26,7 +26,9 @@ _COMMAND = re.compile(
     r'\[Command\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)\]',
     re.DOTALL,
 )
+_ROOT = re.compile(r'\[CommandRoot\("([^"]+)"')
 _PERMISSION = re.compile(r"\[Permission\(MyPromoteLevel\.(\w+)\)\]")
+ADMIN_LEVELS = {"Moderator", "SpaceMaster", "Admin", "Owner"}
 
 
 def unescape(text: str) -> str:
@@ -34,44 +36,66 @@ def unescape(text: str) -> str:
     return text.replace(r"\"", '"').replace(r"\\", "\\")
 
 
-def commands() -> list[tuple[str, str, str]]:
-    """Return every command as (command, permission level, description)."""
-    found: list[tuple[str, str, str]] = []
+def commands() -> list[tuple[str, str, str, str]]:
+    """Return every command as (root, command, permission level, description)."""
+    found: list[tuple[str, str, str, str]] = []
     for path in sorted(SOURCE.rglob("*.cs")):
         text = path.read_text(encoding="utf-8-sig")
+        root_match = _ROOT.search(text)
+        root = root_match.group(1) if root_match else "ess"
         for match in _COMMAND.finditer(text):
             command = unescape(match.group(1))
             description = unescape(match.group(2)).replace("|", r"\|")
             tail = text[match.end() : match.end() + 400]
             permission = _PERMISSION.search(tail)
             level = permission.group(1) if permission else "Admin"
-            found.append((command, level, description))
+            found.append((root, command, level, description))
     return sorted(set(found))
 
 
-def table(rows: list[tuple[str, str, str]]) -> list[str]:
+def line(root: str, command: str) -> str:
+    """The command as a player types it."""
+    return f"!{root} {command}".strip()
+
+
+def table(rows: list[tuple[str, str, str, str]]) -> list[str]:
     """Return the lines of a Markdown table of the commands."""
     lines = ["| Command | Permission | Description |", "|---|---|---|"]
-    for command, level, description in rows:
-        path = f"!ess {command}".strip()
-        lines.append(f"| `{path}` | {level} | {description} |")
+    for root, command, level, description in rows:
+        lines.append(f"| `{line(root, command)}` | {level} | {description} |")
     return lines
 
 
 def main() -> None:
     """Write Docs/Commands.md."""
     all_commands = commands()
-    player = [row for row in all_commands if not row[0].startswith("admin")]
-    admin = [row for row in all_commands if row[0].startswith("admin")]
+    player = [
+        row
+        for row in all_commands
+        if row[0] == "ess" and not row[1].startswith("admin")
+    ]
+    short_roots = sorted(
+        {row[0] for row in all_commands if row[0] != "ess" and row[2] not in ADMIN_LEVELS}
+    )
+    top_level = [row for row in all_commands if row[0] in short_roots]
+    admin = [row for row in all_commands if row[1].startswith("admin")]
 
     lines = [
         "# Chat Commands",
         "",
-        "Essentials has exactly two command forms: `!ess <command>` for players and",
-        "`!ess admin <command>` for Moderator, SpaceMaster, Admin and Owner. There are",
-        "no aliases, legacy roots or short forms.",
+        "Essentials has two main command forms: `!ess <command>` for players and",
+        "`!ess admin <command>` for Moderator, SpaceMaster, Admin and Owner.",
+        *(
+            [
+                "The player short roots "
+                + ", ".join(f"`!{root}`" for root in short_roots)
+                + " are kept as well."
+            ]
+            if short_roots
+            else []
+        ),
         "",
-        "This file is generated from the `[Command]` attributes by",
+        "This file is generated from the `[Command]` and `[CommandRoot]` attributes by",
         "`python -m tests.generate_commands_doc`. Do not edit it by hand.",
         "",
         '**Arguments:** `<required>`, `[optional]`. Quote `"multi word"` values.',
@@ -81,12 +105,22 @@ def main() -> None:
         "`None` < `Scripter` < `Moderator` < `SpaceMaster` < `Admin` < `Owner`.",
         "Commands without an explicit level require **Admin**.",
         "",
-        f"**{len(all_commands)} commands**: {len(player)} player, {len(admin)} admin.",
+        f"**{len(all_commands)} commands**: {len(player)} player under `!ess`, "
+        f"{len(top_level)} short-root player, {len(admin)} admin.",
         "",
         "## Player commands",
         "",
         *table(player),
         "",
+    ]
+    if top_level:
+        lines += [
+            "## Top-level player commands",
+            "",
+            *table(top_level),
+            "",
+        ]
+    lines += [
         "## Admin commands",
         "",
         *table(admin),

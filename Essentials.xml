@@ -20,7 +20,8 @@
     <Description>
         Essentials is a Magnetar server plugin for Space Engineers dedicated servers
         that bundles quality-of-life and admin tools under one command family:
-        !ess for players and !ess admin for moderators and above.
+        !ess for players, !ess admin for moderators and above, and the player
+        short roots !fixship and !stone.
 
         It adds ship repair and ownership transfer (!ess fixship), PCU and ownership
         tools (!ess pcu, !ess transfer), economy management (!ess econ), bulk block

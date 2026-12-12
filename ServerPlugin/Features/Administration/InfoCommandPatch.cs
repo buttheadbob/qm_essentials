@@ -2,6 +2,7 @@ using System;
 using HarmonyLib;
 using Sandbox.Engine.Multiplayer;
 using Sandbox.Game.World;
+using Shared.Tools;
 using VRage.Network;
 
 namespace ServerPlugin;
@@ -12,6 +13,7 @@ public static class InfoCommandPatch
 {
     // The host's registered commands run first; configured info names fill only unused roots.
     [HarmonyPriority(Priority.Low)]
+    [EnsureCode("98d349e2")]
     public static bool Prefix(ChatMsg msg)
     {
         if (!ChatChannelIds.IsPlayerChannel(msg.Channel))

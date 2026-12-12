@@ -1,10 +1,10 @@
 # Chat Commands
 
-Essentials has exactly two command forms: `!ess <command>` for players and
-`!ess admin <command>` for Moderator, SpaceMaster, Admin and Owner. There are
-no aliases, legacy roots or short forms.
+Essentials has two main command forms: `!ess <command>` for players and
+`!ess admin <command>` for Moderator, SpaceMaster, Admin and Owner.
+The player short roots `!fixship`, `!stone` are kept as well.
 
-This file is generated from the `[Command]` attributes by
+This file is generated from the `[Command]` and `[CommandRoot]` attributes by
 `python -m tests.generate_commands_doc`. Do not edit it by hand.
 
 **Arguments:** `<required>`, `[optional]`. Quote `"multi word"` values.
@@ -14,7 +14,7 @@ Booleans accept `true/false`, `yes/no`, `on/off`, `1/0`.
 `None` < `Scripter` < `Moderator` < `SpaceMaster` < `Admin` < `Owner`.
 Commands without an explicit level require **Admin**.
 
-**207 commands**: 40 player, 167 admin.
+**209 commands**: 40 player under `!ess`, 2 short-root player, 167 admin.
 
 ## Player commands
 
@@ -60,6 +60,13 @@ Commands without an explicit level require **Admin**.
 | `!ess vote no` | None | Take back your yes vote on the current vote. |
 | `!ess vote yes` | None | Vote yes on the current vote. |
 | `!ess whis` | None | Message another online player. |
+
+## Top-level player commands
+
+| Command | Permission | Description |
+|---|---|---|
+| `!fixship` | None | Cuts and pastes a ship you are looking at or with the given name. |
+| `!stone` | None | Remove Stone ore from the controlled or looked-at grid group. |
 
 ## Admin commands
 

@@ -1,6 +1,6 @@
 # Tests
 
-Essentials has these checks. All of them run on any machine that can build the plugin.
+Essentials has these checks. The unit, region, static and Docker checks run on any machine that can build the plugin; the in-game suite also needs the game client and the Remote/DirectTransport workspaces.
 
 | Kind | Where | Needs | Run |
 |---|---|---|---|
@@ -10,6 +10,7 @@ Essentials has these checks. All of them run on any machine that can build the p
 | Command reference check | `tests/test_commands_doc.py` | Python 3.12 and pytest | `uv run pytest` |
 | Shell lint | every `*.sh` and `tests/docker/scripts/e2e-prepare` | `shellcheck`, or Docker | `bash scripts/shellcheck.sh` |
 | Docker end-to-end suite | `tests/e2e`, `tests/e2e/ui`, `tests/docker` | Docker with Linux containers, nothing else | `./tests/docker/run.ps1` or `bash tests/docker/run.sh` |
+| In-game suite | `tests/in-game` | A game client, the `se` workspace, Remote and DirectTransport | `uv run pytest tests/in-game -n 6` |
 
 `scripts/test.ps1` (Windows) and `scripts/test.sh` (Linux) lint the shell scripts, build the
 solution and run the unit tests, the region tests and the static checks.

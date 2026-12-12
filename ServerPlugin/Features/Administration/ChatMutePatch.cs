@@ -3,6 +3,7 @@ using HarmonyLib;
 using Sandbox.Engine.Multiplayer;
 using Sandbox.Game;
 using Sandbox.Game.World;
+using Shared.Tools;
 using VRage.Game;
 using VRage.Network;
 
@@ -13,6 +14,7 @@ namespace ServerPlugin;
 public static class ChatMutePatch
 {
     [HarmonyPriority(Priority.Last)]
+    [EnsureCode("98d349e2")]
     public static bool Prefix(ChatMsg msg)
     {
         try

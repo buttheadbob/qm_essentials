@@ -232,7 +232,7 @@ as the server (full permissions). **Only `!ess …` commands resolve** — the p
 cannot inject lines into other plugins or the host. So `!ess admin broadcast Hi` works,
 but a bare `!cleanup` from another plugin does not. Use the structured actions
 (`Announce`, `Notify`, `Save`, `Restart`, …) for the common cases, and the
-[`!ess` admin verbs](Commands.md#auto-commands--server-control) for the rest. A
+[`!ess` admin verbs](Commands.md#admin-commands) for the rest. A
 leading `!` is optional in the `Command` field.
 
 ### Shell scripts

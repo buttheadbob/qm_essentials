@@ -1,5 +1,6 @@
 using HarmonyLib;
 using Sandbox.Game.World;
+using Shared.Tools;
 
 namespace ServerPlugin.Features.World;
 
@@ -12,6 +13,7 @@ public static class RegionWorldPatches
     {
         /// <summary>Harmony prefix of MySession.BeforeStartComponents.</summary>
         [HarmonyPrefix]
+        [EnsureCode("90a2c2f9")]
         public static void Prefix(MySession __instance) => RegionRuntime.OnWorldStarting(__instance);
     }
 
@@ -21,6 +23,7 @@ public static class RegionWorldPatches
     {
         /// <summary>Harmony prefix of MySession.SaveDataComponents.</summary>
         [HarmonyPrefix]
+        [EnsureCode("153366bd")]
         public static void Prefix(MySession __instance) => RegionRuntime.OnWorldSaving(__instance);
     }
 }

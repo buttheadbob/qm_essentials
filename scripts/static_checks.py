@@ -68,8 +68,18 @@ def check_command_surface() -> list[str]:
         return [f"command surface: {error}"]
 
     roots = {command.root for command in found}
-    if roots != {"ess"}:
-        problems.append(f"command roots must be only 'ess', found {sorted(roots)}")
+    allowed_roots = {"ess", "fixship", "stone"}
+    if roots - allowed_roots:
+        problems.append(
+            f"command roots must be within {sorted(allowed_roots)}, found {sorted(roots)}"
+        )
+
+    for command in found:
+        if command.root != "ess" and command.level != "None":
+            problems.append(
+                f"!{command.root} {command.path} is a short player root but requires "
+                f"{command.level}"
+            )
 
     for path in source_files(".cs"):
         text = path.read_text(encoding="utf-8-sig")
@@ -105,14 +115,24 @@ def check_command_reference() -> list[str]:
 def check_readme_counts() -> list[str]:
     """Check that the README states the command counts of the source."""
     found = commands.all_commands()
-    admin = [c for c in found if c.path == "admin" or c.path.startswith("admin ")]
+    admin = [
+        c
+        for c in found
+        if c.root == "ess" and (c.path == "admin" or c.path.startswith("admin "))
+    ]
+    player_ess = [
+        c
+        for c in found
+        if c.root == "ess" and c.path != "admin" and not c.path.startswith("admin ")
+    ]
+    short_roots = [c for c in found if c.root != "ess"]
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     match = re.search(
-        r"exposes \*\*(\d+)\*\* commands: (\d+) player commands under `!ess` "
-        r"and (\d+)\s+admin commands",
+        r"exposes \*\*(\d+)\*\* commands: (\d+) player commands under `!ess`, "
+        r"(\d+)\s+short-root player commands and (\d+)\s+admin commands",
         text,
     )
-    expected = (len(found), len(found) - len(admin), len(admin))
+    expected = (len(found), len(player_ess), len(short_roots), len(admin))
     if match is None:
         return ["README.md no longer states the command counts"]
     if tuple(int(group) for group in match.groups()) != expected:

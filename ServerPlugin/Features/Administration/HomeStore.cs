@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Xml.Serialization;
 using PluginSdk.Clustering;
 using Sandbox.ModAPI;
+using ServerPlugin.Features.Support;
 using VRage.FileSystem;
 using VRageMath;
 
@@ -146,8 +147,10 @@ internal static class HomeStore
                                 X = position.X,
                                 Y = position.Y,
                                 Z = position.Z,
+                                UpdatedUtc = DateTime.UtcNow,
                             }
                         );
+                        player.Deleted?.RemoveAll(home => SameHomeName(home.Name, name));
                         return null;
                     }
                 ),
@@ -167,9 +170,16 @@ internal static class HomeStore
                     homes,
                     steamId,
                     player =>
-                        player.Homes.RemoveAll(home => SameHomeName(home.Name, name)) > 0
-                            ? null
-                            : Missing
+                    {
+                        if (player.Homes.RemoveAll(home => SameHomeName(home.Name, name)) == 0)
+                            return Missing;
+                        player.Deleted ??= new List<DeletedHome>();
+                        player.Deleted.RemoveAll(home => SameHomeName(home.Name, name));
+                        player.Deleted.Add(
+                            new DeletedHome { Name = name, RemovedUtc = DateTime.UtcNow }
+                        );
+                        return null;
+                    }
                 ),
             (error, unavailable) =>
                 done(
@@ -193,6 +203,31 @@ internal static class HomeStore
         );
     }
 
+    /// <summary>The player's homes with their positions, or why not, on the game thread</summary>
+    public static void ListWithPositions(
+        ulong steamId,
+        Action<IReadOnlyList<(string Name, Vector3D Position)>, string> done
+    )
+    {
+        Io(
+            async homes =>
+            {
+                HomePlayerRecord record = (await homes.Read(steamId)).Record;
+                if (record == null)
+                    return new List<(string, Vector3D)>();
+                return record
+                    .Homes.Select(home => (
+                        home.Name,
+                        new Vector3D(home.X, home.Y, home.Z)
+                    ))
+                    .OrderBy(home => home.Item1)
+                    .ToList();
+            },
+            (homes, unavailable) =>
+                done(homes ?? new List<(string, Vector3D)>(), unavailable)
+        );
+    }
+
     /// <summary>Where a home is, null when there is no such home, or why not, on the game thread</summary>
     public static void Get(ulong steamId, string name, Action<Vector3D?, string> done)
     {
@@ -209,9 +244,28 @@ internal static class HomeStore
         );
     }
 
+    /// <summary>
+    /// The central Quasar sync and backup are a plain-server feature. In a cluster the homes
+    /// already live in the cluster's shared storage, so there is nothing to synchronise.
+    /// </summary>
+    public static bool SupportsCentralSync => !PluginCluster.IsClusterProcess;
+
+    /// <summary>Every home and tombstone of a plain server, for Quasar's central store.</summary>
+    public static HomeExport ExportAll() =>
+        Store() is LocalHomeStore local ? local.ExportAll() : new HomeExport();
+
+    /// <summary>Merges homes and tombstones into a plain server's store.</summary>
+    public static HomeMergeResult ImportAll(
+        IEnumerable<HomeExportItem> homes,
+        IEnumerable<HomeTombstone> deleted,
+        Func<ulong, int> limitFor
+    ) => Store() is LocalHomeStore local
+        ? local.ImportAll(homes, deleted, limitFor)
+        : new HomeMergeResult();
+
     private static string NormalizeName(string name) => name?.Trim();
 
-    private static bool SameHomeName(string left, string right) =>
+    internal static bool SameHomeName(string left, string right) =>
         string.Equals(left, right, StringComparison.InvariantCultureIgnoreCase);
 }
 
@@ -254,8 +308,19 @@ internal sealed class SharedHomeStore : IHomeStore
         }
     }
 
-    private static string Hash(byte[] bytes) =>
-        bytes == null ? null : Convert.ToHexString(SHA256.HashData(bytes));
+    private static string Hash(byte[] bytes)
+    {
+        if (bytes == null)
+            return null;
+        using (var sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(bytes);
+            var text = new System.Text.StringBuilder(hash.Length * 2);
+            foreach (byte value in hash)
+                text.Append(value.ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+            return text.ToString();
+        }
+    }
 
     public Task<(HomePlayerRecord Record, string Version)> Read(ulong steamId)
     {
@@ -298,8 +363,7 @@ internal sealed class LocalHomeStore : IHomeStore
 {
     private HomeStoreData data;
 
-    private static string Path =>
-        System.IO.Path.Combine(MyFileSystem.UserDataPath, "Essentials.Homes.xml");
+    private static string Path => PluginPaths.HomesFile;
 
     private HomeStoreData Data()
     {
@@ -340,6 +404,78 @@ internal sealed class LocalHomeStore : IHomeStore
             players.Add(record);
         else
             players[index] = record;
+        Save();
+        return Task.FromResult(true);
+    }
+
+    internal HomeExport ExportAll()
+    {
+        HomeExport export = new HomeExport();
+        foreach (HomePlayerRecord player in Data().Players)
+        {
+            foreach (HomeLocation home in player.Homes ?? new List<HomeLocation>())
+            {
+                export.Homes.Add(
+                    new HomeExportItem
+                    {
+                        SteamId = player.SteamId,
+                        Name = home.Name,
+                        X = home.X,
+                        Y = home.Y,
+                        Z = home.Z,
+                        UpdatedUtc = home.UpdatedUtc,
+                    }
+                );
+            }
+
+            foreach (DeletedHome deleted in player.Deleted ?? new List<DeletedHome>())
+            {
+                export.Deleted.Add(
+                    new HomeTombstone
+                    {
+                        SteamId = player.SteamId,
+                        Name = deleted.Name,
+                        RemovedUtc = deleted.RemovedUtc,
+                    }
+                );
+            }
+        }
+
+        return export;
+    }
+
+    internal HomeMergeResult ImportAll(
+        IEnumerable<HomeExportItem> homes,
+        IEnumerable<HomeTombstone> deleted,
+        Func<ulong, int> limitFor
+    )
+    {
+        HomeStoreData records = Data();
+        HomeMergeResult result = HomeMerge.Apply(
+            steamId =>
+            {
+                HomePlayerRecord player = records.Players.Find(candidate =>
+                    candidate.SteamId == steamId
+                );
+                if (player == null)
+                {
+                    player = new HomePlayerRecord { SteamId = steamId };
+                    records.Players.Add(player);
+                }
+
+                return player;
+            },
+            homes,
+            deleted,
+            limitFor
+        );
+        if (result.Changed != 0)
+            Save();
+        return result;
+    }
+
+    private void Save()
+    {
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
@@ -351,7 +487,6 @@ internal sealed class LocalHomeStore : IHomeStore
         {
             Plugin.Instance?.Log.Warning(ex, "Failed to save home store: {0}", Path);
         }
-        return Task.FromResult(true);
     }
 }
 
@@ -368,6 +503,8 @@ public sealed class HomePlayerRecord
     public ulong SteamId { get; set; }
 
     public List<HomeLocation> Homes { get; set; } = new List<HomeLocation>();
+
+    public List<DeletedHome> Deleted { get; set; } = new List<DeletedHome>();
 }
 
 public sealed class HomeLocation
@@ -383,4 +520,40 @@ public sealed class HomeLocation
 
     [XmlAttribute]
     public double Z { get; set; }
+
+    [XmlAttribute]
+    public DateTime UpdatedUtc { get; set; }
+}
+
+public sealed class DeletedHome
+{
+    [XmlAttribute]
+    public string Name { get; set; }
+
+    [XmlAttribute]
+    public DateTime RemovedUtc { get; set; }
+}
+
+/// <summary>Homes and tombstones as the companion exchanges them with Quasar.</summary>
+public sealed class HomeExport
+{
+    public List<HomeExportItem> Homes { get; set; } = new List<HomeExportItem>();
+    public List<HomeTombstone> Deleted { get; set; } = new List<HomeTombstone>();
+}
+
+public sealed class HomeExportItem
+{
+    public ulong SteamId { get; set; }
+    public string Name { get; set; }
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Z { get; set; }
+    public DateTime UpdatedUtc { get; set; }
+}
+
+public sealed class HomeTombstone
+{
+    public ulong SteamId { get; set; }
+    public string Name { get; set; }
+    public DateTime RemovedUtc { get; set; }
 }

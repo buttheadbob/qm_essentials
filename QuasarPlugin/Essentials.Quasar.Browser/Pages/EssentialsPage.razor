@@ -9,6 +9,7 @@
 @attribute [Authorize(Policy = "CanEditConfigs")]
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
+@inject IQuasarToastService Toasts
 @implements IAsyncDisposable
 
 <NavigationLock OnBeforeInternalNavigation="OnBeforeInternalNavigationAsync" />
@@ -1917,6 +1918,16 @@
 
     private void DismissNotice() => _notice = "";
 
+    /// <summary>
+    /// A transient message through Quasar's native toast host, while the inline notice keeps the
+    /// page state readable after the toast has gone.
+    /// </summary>
+    private void Toast(string message, QuasarSeverity severity = QuasarSeverity.Normal)
+    {
+        if (!string.IsNullOrWhiteSpace(message))
+            Toasts.Add(message, severity);
+    }
+
     private void DismissProfilesWarning() => _profilesWarning = "";
 
     private void DismissHomesWarning() => _homesWarning = "";
@@ -2003,6 +2014,7 @@
         _configSearch = "";
         _activeConfigSection = "";
         _notice = "Reverted to the server configuration.";
+        Toast(_notice);
     }
 
     private async Task CopyAsync(string text, string what)
@@ -2014,6 +2026,7 @@
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
             _notice = $"Copied {what}.";
+            Toast(_notice);
         }
         catch (Exception e)
         {
@@ -2421,6 +2434,7 @@
             if (!apply)
             {
                 _notice = $"Profile '{name}' is no longer applied automatically.";
+                Toast(_notice);
                 return;
             }
 

@@ -82,13 +82,29 @@ public partial class Plugin
                     cancellationToken
                 );
             case "homes.list":
-                return OnGameThread(() => HomesList(payloadJson), "homes.list", cancellationToken);
+                return OnGameThreadTask(
+                    () => HomesListAsync(payloadJson),
+                    "homes.list",
+                    cancellationToken
+                );
             case "homes.delete":
-                return OnGameThread(() => HomesDelete(payloadJson), "homes.delete", cancellationToken);
+                return OnGameThreadTask(
+                    () => HomesDeleteAsync(payloadJson),
+                    "homes.delete",
+                    cancellationToken
+                );
             case "homes.clear":
-                return OnGameThread(() => HomesClear(payloadJson), "homes.clear", cancellationToken);
+                return OnGameThreadTask(
+                    () => HomesClearAsync(payloadJson),
+                    "homes.clear",
+                    cancellationToken
+                );
             case "homes.export":
-                return OnGameThread(() => HomesExport(payloadJson), "homes.export", cancellationToken);
+                return OnGameThreadTask(
+                    () => HomesExportAsync(payloadJson),
+                    "homes.export",
+                    cancellationToken
+                );
             case "homes.import":
                 return OnGameThread(() => HomesImport(payloadJson), "homes.import", cancellationToken);
             case "homes.export-all":
@@ -206,6 +222,84 @@ public partial class Plugin
                 limit.Dispose();
             },
             TaskScheduler.Default
+        );
+        return completion.Task;
+    }
+
+    /// <summary>
+    /// Starts an asynchronous operation on the game thread and returns its result. The action may
+    /// wait for a callback that the home store delivers on the game thread.
+    /// </summary>
+    private static Task<string> OnGameThreadTask(
+        Func<Task<string>> action,
+        string name,
+        CancellationToken cancellationToken
+    )
+    {
+        MySandboxGame game = MySandboxGame.Static;
+        if (game == null)
+            return Task.FromResult(JsonError("The game is not running, so '" + name + "' was not run."));
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromResult(
+                JsonError("The request was cancelled before '" + name + "' ran.")
+            );
+
+        var completion = new TaskCompletionSource<string>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        try
+        {
+            game.Invoke(
+                () =>
+                {
+                    Task<string> task;
+                    try
+                    {
+                        task = action();
+                    }
+                    catch (Exception e)
+                    {
+                        Instance?.Log.Warning(e, "Quasar companion operation {0} failed", name);
+                        completion.TrySetResult(JsonError(e.Message));
+                        return;
+                    }
+
+                    task.ContinueWith(
+                        done =>
+                        {
+                            if (done.IsFaulted)
+                            {
+                                Exception error = done.Exception?.GetBaseException();
+                                Instance?.Log.Warning(
+                                    error,
+                                    "Quasar companion operation {0} failed",
+                                    name
+                                );
+                                completion.TrySetResult(
+                                    JsonError(error?.Message ?? "The operation failed.")
+                                );
+                            }
+                            else if (done.IsCanceled)
+                                completion.TrySetResult(JsonError("The operation was cancelled."));
+                            else
+                                completion.TrySetResult(done.Result);
+                        },
+                        TaskScheduler.Default
+                    );
+                },
+                "Essentials:" + name
+            );
+        }
+        catch (Exception e)
+        {
+            Instance?.Log.Warning(e, "Quasar companion operation {0} could not be queued", name);
+            completion.TrySetResult(
+                JsonError("The server could not queue '" + name + "': " + e.Message)
+            );
+        }
+
+        cancellationToken.Register(() =>
+            completion.TrySetResult(JsonError("The request was cancelled."))
         );
         return completion.Task;
     }
@@ -829,19 +923,25 @@ public partial class Plugin
         );
     }
 
-    private static string HomesList(string payloadJson)
+    private static async Task<string> HomesListAsync(string payloadJson)
     {
         if (!TryResolveHomesPlayer(payloadJson, out ulong steamId, out string name, out string error))
             return JsonError(error);
 
+        var completion = new TaskCompletionSource<
+            (IReadOnlyList<(string Name, Vector3D Position)> Homes, string Error)
+        >(TaskCreationOptions.RunContinuationsAsynchronously);
+        HomeStore.ListWithPositions(
+            steamId,
+            (homes, why) => completion.TrySetResult((homes, why))
+        );
+        var (found, unavailable) = await completion.Task.ConfigureAwait(false);
+        if (unavailable != null)
+            return JsonError(unavailable);
+
         List<object> homes = new List<object>();
-        foreach (string home in HomeStore.List(steamId))
-        {
-            if (HomeStore.TryGet(steamId, home, out Vector3D position))
-                homes.Add(new { name = home, x = position.X, y = position.Y, z = position.Z });
-            else
-                homes.Add(new { name = home, x = 0d, y = 0d, z = 0d });
-        }
+        foreach ((string home, Vector3D position) in found)
+            homes.Add(new { name = home, x = position.X, y = position.Y, z = position.Z });
 
         return JsonConvert.SerializeObject(
             new
@@ -854,7 +954,7 @@ public partial class Plugin
         );
     }
 
-    private static string HomesDelete(string payloadJson)
+    private static async Task<string> HomesDeleteAsync(string payloadJson)
     {
         JObject payload = Parse(payloadJson);
         string home = payload.Value<string>("home");
@@ -864,42 +964,80 @@ public partial class Plugin
         if (!TryResolveHomesPlayer(payloadJson, out ulong steamId, out string name, out string error))
             return JsonError(error);
 
-        bool removed = HomeStore.TryRemove(steamId, home);
+        var completion = new TaskCompletionSource<(bool Removed, string Error)>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        HomeStore.Remove(
+            steamId,
+            home,
+            (removed, why) => completion.TrySetResult((removed, why))
+        );
+        var (wasRemoved, unavailable) = await completion.Task.ConfigureAwait(false);
+        if (unavailable != null)
+            return JsonError(unavailable);
+
         return JsonConvert.SerializeObject(
             new
             {
-                success = removed,
+                success = wasRemoved,
                 player = name,
-                error = removed ? null : $"'{name}' has no home named '{home}'.",
+                error = wasRemoved ? null : $"'{name}' has no home named '{home}'.",
             }
         );
     }
 
-    private static string HomesClear(string payloadJson)
+    private static async Task<string> HomesClearAsync(string payloadJson)
     {
         if (!TryResolveHomesPlayer(payloadJson, out ulong steamId, out string name, out string error))
             return JsonError(error);
 
+        var listed = new TaskCompletionSource<(IReadOnlyList<string> Homes, string Error)>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        HomeStore.List(steamId, (homes, why) => listed.TrySetResult((homes, why)));
+        var (homes, unavailable) = await listed.Task.ConfigureAwait(false);
+        if (unavailable != null)
+            return JsonError(unavailable);
+
         int removed = 0;
-        foreach (string home in HomeStore.List(steamId))
+        foreach (string home in homes)
         {
-            if (HomeStore.TryRemove(steamId, home))
+            var completion = new TaskCompletionSource<(bool Removed, string Error)>(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            HomeStore.Remove(
+                steamId,
+                home,
+                (wasRemoved, why) => completion.TrySetResult((wasRemoved, why))
+            );
+            var (wasRemoved, why) = await completion.Task.ConfigureAwait(false);
+            if (why != null)
+                return JsonError(why);
+            if (wasRemoved)
                 removed++;
         }
 
         return JsonConvert.SerializeObject(new { success = true, player = name, removed });
     }
 
-    private static string HomesExport(string payloadJson)
+    private static async Task<string> HomesExportAsync(string payloadJson)
     {
         if (!TryResolveHomesPlayer(payloadJson, out ulong steamId, out string name, out string error))
             return JsonError(error);
 
+        var completion = new TaskCompletionSource<
+            (IReadOnlyList<(string Name, Vector3D Position)> Homes, string Error)
+        >(TaskCreationOptions.RunContinuationsAsynchronously);
+        HomeStore.ListWithPositions(
+            steamId,
+            (homes, why) => completion.TrySetResult((homes, why))
+        );
+        var (found, unavailable) = await completion.Task.ConfigureAwait(false);
+        if (unavailable != null)
+            return JsonError(unavailable);
+
         List<object> homes = new List<object>();
-        foreach (string home in HomeStore.List(steamId))
-        {
-            if (!HomeStore.TryGet(steamId, home, out Vector3D position))
-                continue;
+        foreach ((string home, Vector3D position) in found)
             homes.Add(
                 new
                 {
@@ -907,7 +1045,6 @@ public partial class Plugin
                     position = new[] { position.X, position.Y, position.Z },
                 }
             );
-        }
 
         return JsonConvert.SerializeObject(
             new
@@ -922,6 +1059,9 @@ public partial class Plugin
 
     private static string HomesImport(string payloadJson)
     {
+        if (!HomeStore.SupportsCentralSync)
+            return JsonError("Homes already live in the cluster's shared storage.");
+
         JObject payload = Parse(payloadJson);
         if (!TryResolveHomesPlayer(payloadJson, out ulong steamId, out string name, out string error))
             return JsonError(error);

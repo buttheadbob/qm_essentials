@@ -58,57 +58,84 @@ public class EnsureCode : Attribute
 
     private IEnumerable<CodeChange> VerifyMethod(MethodInfo patchMethod)
     {
-        Plugin.Common.Logger.Debug(
+        Plugin.Common.Logger?.Debug(
             $"Verifying patch method: {patchMethod.DeclaringType.Name}.{patchMethod.Name}"
         );
 
         var methodPatch = patchMethod.GetCustomAttributes<HarmonyPatch>().FirstOrDefault();
-        if (methodPatch == null)
-            yield break;
-
         var patchType = patchMethod.DeclaringType;
         if (patchType == null)
             throw new InvalidOperationException(
                 $"Method info has no DeclaringType: {patchMethod.Name}"
             );
 
-        var patchedType =
-            methodPatch.info.declaringType
-            ?? patchType.GetCustomAttributes<HarmonyPatch>().FirstOrDefault()?.info.declaringType;
+        // The Harmony target can be declared on the patch method (the older style) or on its
+        // enclosing patch class (the style used throughout this repository). Support both.
+        var typePatch = patchType.GetCustomAttributes<HarmonyPatch>().FirstOrDefault();
+        var patch = methodPatch ?? typePatch;
+        if (patch == null)
+            yield break;
+
+        var patchedType = patch.info.declaringType ?? typePatch?.info.declaringType;
         if (patchedType == null)
-            throw new InvalidOperationException(
-                $"Could not determine the patched type for patch method {patchType.Name}.{patchMethod.Name}"
-            );
+        {
+            // A bare [HarmonyPatch] class can list its targets through [HarmonyTargetMethods].
+            MethodInfo targetMethods =
+                patchType
+                    .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+                    .FirstOrDefault(method =>
+                        method.GetCustomAttributes<HarmonyTargetMethods>().Any()
+                    );
+            if (targetMethods == null)
+                throw new InvalidOperationException(
+                    $"Could not determine the patched type for patch method {patchType.Name}.{patchMethod.Name}"
+                );
+
+            foreach (
+                MethodBase target in (IEnumerable<MethodBase>)
+                    targetMethods.Invoke(null, null)
+            )
+            {
+                int targetHash =
+                    target is MethodInfo targetMethod
+                        ? targetMethod.HashBody()
+                        : ((ConstructorInfo)target).HashBody();
+                string actual = targetHash.ToString("x8", CultureInfo.InvariantCulture);
+                if (IsAllowed(actual))
+                    continue;
+                yield return new CodeChange(
+                    target as MethodInfo,
+                    target as ConstructorInfo,
+                    allowedHashes,
+                    actual
+                );
+            }
+            yield break;
+        }
 
         MethodInfo patchedMethod = null;
         ConstructorInfo patchedConstructor = null;
-        switch (methodPatch.info.methodType)
+        switch (patch.info.methodType)
         {
             case MethodType.Getter:
-                patchedMethod = AccessTools.PropertyGetter(
-                    patchedType,
-                    methodPatch.info.methodName
-                );
+                patchedMethod = AccessTools.PropertyGetter(patchedType, patch.info.methodName);
                 break;
 
             case MethodType.Setter:
-                patchedMethod = AccessTools.PropertySetter(
-                    patchedType,
-                    methodPatch.info.methodName
-                );
+                patchedMethod = AccessTools.PropertySetter(patchedType, patch.info.methodName);
                 break;
 
             case MethodType.Constructor:
                 patchedConstructor = AccessTools.Constructor(
                     patchedType,
-                    methodPatch.info.argumentTypes
+                    patch.info.argumentTypes
                 );
                 break;
 
             case MethodType.StaticConstructor:
                 patchedConstructor = AccessTools.Constructor(
                     patchedType,
-                    methodPatch.info.argumentTypes,
+                    patch.info.argumentTypes,
                     true
                 );
                 break;
@@ -116,8 +143,8 @@ public class EnsureCode : Attribute
             default:
                 patchedMethod = AccessTools.DeclaredMethod(
                     patchedType,
-                    methodPatch.info.methodName,
-                    methodPatch.info.argumentTypes
+                    patch.info.methodName,
+                    patch.info.argumentTypes
                 );
                 break;
         }

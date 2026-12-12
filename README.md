@@ -1,9 +1,9 @@
 # Essentials
 
 Essentials is a Space Engineers dedicated server plugin for Magnetar with a
-companion Quasar UI plugin and a Discord bot. Player commands live under `!ess`
-and every Moderator-or-higher command under `!ess admin`; there are no aliases,
-legacy roots or short forms.
+companion Quasar UI plugin and a Discord bot. Player commands live under `!ess`,
+with the player short roots `!fixship` and `!stone`; every Moderator-or-higher
+command lives under `!ess admin`. There are no other aliases or legacy roots.
 
 Version 1.1.3 and later need Space Engineers 1.211.018 or later.
 
@@ -35,7 +35,7 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
   grid collision voxel cutouts.
 - **Combat regions** — standalone admins can protect large spheres and boxes from
   firing and incoming vanilla ammunition. Players receive proximity and crossing notices.
-  The updated Magnetar companion mod draws nearby borders with configurable safe-zone skins, pattern size and visibility distance. See the [region commands](Docs/Commands.md#combat-regions).
+  The updated Magnetar companion mod draws nearby borders with configurable safe-zone skins, pattern size and visibility distance. See the [region commands](Docs/Commands.md#admin-commands).
 - **Blocks, economy, PCU/ownership transfer, Stone cleanup, grid conversion,
   safezone, GPS and station maintenance** utilities.
 
@@ -44,9 +44,10 @@ See [Docs/](Docs/README.md) for the full documentation and the
 
 ## Command Coverage
 
-Essentials exposes **207** commands: 40 player commands under `!ess` and 167
-admin commands under `!ess admin`. The complete, generated command reference
-lives in [Docs/Commands.md](Docs/Commands.md); the main groups are:
+Essentials exposes **209** commands: 40 player commands under `!ess`, 2
+short-root player commands and 167 admin commands under `!ess admin`. The
+complete, generated command reference lives in
+[Docs/Commands.md](Docs/Commands.md); the main groups are:
 
 - **Admin/player QoL** — MOTD, stats, player count, player list, promote level,
   reserved slots, item give, kick/ban/unban, teleport, mute/unmute and private
@@ -101,6 +102,8 @@ lives in [Docs/Commands.md](Docs/Commands.md); the main groups are:
 - [.NET Framework 4.8.1 Developer Pack](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net481)
 - [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 - Python 3.12 or newer, for `setup.py`
+- The [Quasar](https://github.com/CometWorks/quasar) source or its
+  `Quasar.Plugin.Abstractions` assemblies, for the companion UI projects
 
 ## Setup
 
@@ -108,6 +111,12 @@ lives in [Docs/Commands.md](Docs/Commands.md); the main groups are:
 2. Build `Essentials.sln`. The Dedicated Server and the Magnetar installation are found
    automatically. If that fails, run `setup.py` or set `Dedicated64` and `Magnetar` in
    `Directory.Build.props.user`.
+3. The solution also builds the Quasar companion. Keep a Quasar source checkout in the
+   sibling folder `../quasar`, or set `QuasarPluginAbstractionsProject` (a project) or
+   `QuasarPluginAbstractionsAssembly` (a DLL) in `Directory.Build.props.user`. The
+   prerequisite is described in [tests/README.md](tests/README.md).
+4. With a Magnetar reference older than 2.4.3.13, pass `-p:PluginSdkContract=1.1`
+   to the build. Magnetar 2.4.3.13 and later compiles the default contract.
 
 ### Plugin version
 
@@ -196,15 +205,16 @@ The logged hash can be copied back into the attribute after validating a new gam
 | Command reference matches the source | `tests/test_commands_doc.py` | `uv run pytest` |
 | Shell lint (`shellcheck`, or its public Docker image when it is not installed) | every `*.sh`, `tests/docker/scripts/e2e-prepare` | `bash scripts/shellcheck.sh` |
 | Docker end-to-end suite against the newest Quasar and Magnetar: a headless Dedicated Server driven over HTTP and the server console, plus a headless browser (Playwright, axe) on the Essentials page | `tests/e2e`, `tests/e2e/ui`, `tests/docker` | `./tests/docker/run.ps1` (Linux and macOS: `bash tests/docker/run.sh`), needs only Docker |
+| In-game suite: a Magnetar server, two headless game clients and the Remote plugin, driven through chat commands | `tests/in-game` | `uv run pytest tests/in-game -n 6`; needs the `se` workspace, Remote and DirectTransport |
 
 `./scripts/test.ps1` (Linux and macOS: `./scripts/test.sh`) lints the shell scripts, builds the solution and
 runs the first three. See [tests/README.md](tests/README.md) for the prerequisites.
 
 The Docker end-to-end suite is not part of `./scripts/test.ps1`; see [tests/docker/README.md](tests/docker/README.md).
-No test here drives a game client: there is no simulated game input and no fake player, and this project does
-not ship or depend on a tool that automates gameplay. The browser layer only drives the Essentials web page of
-Quasar, headless, inside the test container. Behaviour that needs a player's own character is checked by hand on
-a test server.
+The unit and Docker suites do not drive a game client: the browser layer only drives the Essentials web page of
+Quasar, headless, inside the test container. The restored in-game suite in `tests/in-game` does run two headless
+game clients through the Remote plugin; see its README. Behaviour that needs a player's own character is still
+checked by hand on a test server.
 
 ## Publishing
 

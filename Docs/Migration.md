@@ -121,8 +121,9 @@ What a rule does here:
 
 ## Command changes
 
-Every command that needs Moderator or higher is now under `!ess admin`, and there are no
-aliases or short roots. The common ones:
+Every command that needs Moderator or higher is now under `!ess admin`. The player short
+roots `!fixship` and `!stone` are kept; there are no other aliases or short roots. The
+common ones:
 
 | Before | Now |
 |---|---|
@@ -148,8 +149,8 @@ aliases or short roots. The common ones:
 | `!voxels reset ...`, `!voxels cleanup ...` | `!ess admin voxels reset ...`, `cleanup ...` |
 | `!economy top`, `check`, `pay` | `!ess econ top`, `check`, `pay` |
 | `!economy give`, `take`, `set`, `reset` | `!ess admin econ give`, `take`, `set`, `reset` |
-| `!fixship`, `!fixshipmod`, `!fixshipmodid <id>` | `!ess fixship`, `!ess admin fixship`, `!ess admin fixship id <id>` |
-| `!reload`, `!stone` | `!ess admin reload`, `!ess stone` |
+| `!fixship`, `!fixshipmod`, `!fixshipmodid <id>` | `!fixship` or `!ess fixship`; `!ess admin fixship`; `!ess admin fixship id <id>` |
+| `!reload`, `!stone` | `!ess admin reload`; `!stone` or `!ess stone` |
 | `!<name>` for a configured info command | `!ess info list` lists them, and `!ess info <name>` shows one. Sens Essentials answered the whole chat message with any characters; here the name is the first word after `!` and holds letters, digits, `-` and `_`. Reserved names and entries with no response are hidden. The import stores `!name` and the report names every command that cannot answer. |
 
 The previous Essentials used the same `!ess` prefix, so only the admin commands move: `!ess kick`

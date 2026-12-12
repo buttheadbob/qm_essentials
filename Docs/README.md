@@ -7,9 +7,9 @@ Documentation for the Essentials Magnetar server plugin for Space Engineers.
 - **[Auto Commands](AutoCommands.md)** — timed, scheduled and triggered server
   command sequences: restart countdowns, cleanup passes, MOTD reminders, player
   votes and shell-script hooks.
-- **[Chat Commands](Commands.md)** — reference for every `!ess …` command:
-  auto-command/server control, voting, blocks, economy, ship fixer, and
-  PCU/ownership.
+- **[Chat Commands](Commands.md)** — generated reference for every player and
+  admin command: auto-command/server control, voting, presets, cleanup, voxels,
+  grids, combat regions, economy, ship fixer and PCU/ownership.
 - **[Migrating](Migration.md)** — moving from Sens Essentials, the previous
   Essentials or Senxs Utilities: what imports, what does not, and the command
   changes.
@@ -27,8 +27,9 @@ All settings are edited in the Quasar web UI, generated from the plugin's
 | **PCU Tools** | PCU transfer limit checking (BlockLimits integration). |
 | **Ship Fixer** | `fixship` cooldown, confirmation window, transfer switch, safe spawn and projector behaviour. Pilots are always ejected. |
 | **Auto Commands** | The auto-command list plus the restart/shutdown sequences and vote duration — see [Auto Commands](AutoCommands.md). |
+| **Presets** | Saved block and cleanup presets with per-item delays and cleanup conditions. |
 | **Homes** | Player homes, cooldown, combat block, per-rank limits and admin commands. |
-| **Info Commands** | Custom player commands with chat, center-screen notification, dialog and URL responses — see [Chat Commands](Commands.md#homes--info). |
+| **Info Commands** | Custom player commands with chat, center-screen notification, dialog and URL responses — see the [player commands](Commands.md#player-commands). |
 | **Admin Tools** | Suit refill. |
 | **Permissions** | Master switch and player, game-role and Discord-role command rules. |
 | **Discord** | Log relay switch, rate limit, stack traces and channel handlers. |

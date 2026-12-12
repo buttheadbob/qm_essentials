@@ -55,7 +55,7 @@ from xml.sax.saxutils import escape
 from pathlib import Path
 
 HOME = Path.home()
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent
 TESTS = REPO / "tests"
 PROBE = TESTS / "probe"
 WORKSPACE = Path(os.environ.get("ES_WORKSPACE", REPO.parents[2]))

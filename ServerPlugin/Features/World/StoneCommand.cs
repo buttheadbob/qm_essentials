@@ -28,29 +28,31 @@ public sealed class StoneCommand : EssentialsCommandModule
 
     [Command("stone", "Remove Stone ore from the controlled or looked-at grid group.")]
     [Permission(MyPromoteLevel.None)]
-    public void DeleteStone(bool outputCount = false)
+    public void DeleteStone(bool outputCount = false) => Execute(Context, outputCount);
+
+    internal static void Execute(CommandContext context, bool outputCount)
     {
-        if (Context.Caller.IsConsole || Context.Caller.IdentityId == 0)
+        if (context.Caller.IsConsole || context.Caller.IdentityId == 0)
         {
-            Context.Respond("Only players can use !ess stone.");
+            context.Respond("Only players can use !ess stone.");
             return;
         }
 
         DateTime now = DateTime.UtcNow;
         if (
-            StoneCooldowns.TryGetValue(Context.Caller.IdentityId, out DateTime expiresAt)
+            StoneCooldowns.TryGetValue(context.Caller.IdentityId, out DateTime expiresAt)
             && expiresAt > now
         )
         {
             int remainingSeconds = (int)Math.Ceiling((expiresAt - now).TotalSeconds);
-            Context.Respond(Inv($"Command is still on cooldown for {remainingSeconds} seconds."));
+            context.Respond(Inv($"Command is still on cooldown for {remainingSeconds} seconds."));
             return;
         }
 
-        MyPlayer player = Utilities.GetPlayerByIdentityId(Context.Caller.IdentityId);
+        MyPlayer player = Utilities.GetPlayerByIdentityId(context.Caller.IdentityId);
         if (player == null)
         {
-            Context.Respond("Player not found.");
+            context.Respond("Player not found.");
             return;
         }
 
@@ -63,7 +65,7 @@ public sealed class StoneCommand : EssentialsCommandModule
         {
             if (player.Character == null)
             {
-                Context.Respond("You have no character or controlled grid.");
+                context.Respond("You have no character or controlled grid.");
                 return;
             }
 
@@ -73,14 +75,14 @@ public sealed class StoneCommand : EssentialsCommandModule
                     .TryPeek(out MyGroups<MyCubeGrid, MyGridPhysicalGroupData>.Group group)
             )
             {
-                Context.Respond("No grid found in your line of sight.");
+                context.Respond("No grid found in your line of sight.");
                 return;
             }
 
             grids = group.Nodes.Select(node => node.NodeData).Where(IsUsableStoneGrid).ToList();
         }
 
-        StoneCooldowns[Context.Caller.IdentityId] = now.AddSeconds(
+        StoneCooldowns[context.Caller.IdentityId] = now.AddSeconds(
             Plugin.Instance.PluginConfig.StoneCooldownInSeconds
         );
 
@@ -88,7 +90,7 @@ public sealed class StoneCommand : EssentialsCommandModule
         int skippedGrids = 0;
         foreach (MyCubeGrid grid in grids.Where(IsUsableStoneGrid).Distinct())
         {
-            if (!IsOwnerOrFactionOwned(grid, Context.Caller.IdentityId))
+            if (!IsOwnerOrFactionOwned(grid, context.Caller.IdentityId))
             {
                 skippedGrids++;
                 continue;
@@ -108,16 +110,16 @@ public sealed class StoneCommand : EssentialsCommandModule
         }
 
         if (deleted == 0)
-            StoneCooldowns.Remove(Context.Caller.IdentityId);
+            StoneCooldowns.Remove(context.Caller.IdentityId);
 
-        Context.Respond(
+        context.Respond(
             $"{deleted} Stone Deleted"
                 + (skippedGrids > 0 ? Inv($"; skipped {skippedGrids} unowned grid(s).") : ".")
         );
 
         AddToStoneTotal(deleted);
         if (outputCount)
-            Context.Respond($"{StoneTotalDeleted} Stone Deleted in total on this instance.");
+            context.Respond($"{StoneTotalDeleted} Stone Deleted in total on this instance.");
     }
 
     private static MyFixedPoint DeleteStoneItems(MyInventory inventory)
