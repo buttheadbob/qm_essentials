@@ -109,7 +109,8 @@ RUN set -eu; \
     dotnet build QuasarPlugin/Essentials.Quasar/Essentials.Quasar.csproj \
         -c Release \
         -p:EssentialsTestIdentity=true \
-        -p:QuasarPluginAbstractionsProject=/quasar-src/Quasar.Plugin.Abstractions/Quasar.Plugin.Abstractions.csproj; \
+        -p:QuasarPluginAbstractionsProject=/quasar-src/Quasar.Plugin.Abstractions/Quasar.Plugin.Abstractions.csproj \
+        -p:QuasarUiAbstractionsProject=/quasar-src/Quasar.Ui.Abstractions/Quasar.Ui.Abstractions.csproj; \
     test -f QuasarPlugin/Essentials.Quasar/bin/Release/net10.0/EssentialsQuasarTest.dll; \
     test -f QuasarPlugin/Essentials.Quasar/bin/Release/net10.0/Essentials.Quasar.Browser.Test.dll; \
     find QuasarPlugin/Essentials.Quasar/bin -name 'Quasar.Plugin.Abstractions.*' -delete; \

@@ -83,8 +83,9 @@ Quasar and Magnetar**, whatever you have installed locally:
 - the Essentials Quasar plugin is compiled against the **Quasar source**, not against a DLL of the
   image: the Dockerfile has a build stage that does `git clone --depth 1
   https://github.com/CometWorks/quasar` (branch or tag `QUASAR_REF`, `main` by default) and builds
-  the plugin with the `QuasarPluginAbstractionsProject` MSBuild property pointing at
-  `Quasar.Plugin.Abstractions` in that clone, so it always compiles against the current contract.
+  the plugin with the `QuasarPluginAbstractionsProject` and `QuasarUiAbstractionsProject`
+  MSBuild properties pointing at those projects in that clone, so it always compiles
+  against the current contract.
   **The first run, and every run that pulls, clones from GitHub.** The run scripts pass a new
   `SOURCE_STAMP` each time so Docker does not reuse an old clone;
 - Magnetar's `PluginSdk.dll` comes from the Magnetar image's install tree

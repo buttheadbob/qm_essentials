@@ -112,9 +112,10 @@ complete, generated command reference lives in
    automatically. If that fails, run `setup.py` or set `Dedicated64` and `Magnetar` in
    `Directory.Build.props.user`.
 3. The solution also builds the Quasar companion. Keep a Quasar source checkout in the
-   sibling folder `../quasar`, or set `QuasarPluginAbstractionsProject` (a project) or
-   `QuasarPluginAbstractionsAssembly` (a DLL) in `Directory.Build.props.user`. The
-   prerequisite is described in [tests/README.md](tests/README.md).
+   sibling folder `../quasar`, or set `QuasarPluginAbstractionsProject` /
+   `QuasarUiAbstractionsProject` (projects) or their `*Assembly` DLL overrides in
+   `Directory.Build.props.user`. The prerequisite is described in
+   [tests/README.md](tests/README.md).
 4. With a Magnetar reference older than 2.4.3.13, pass `-p:PluginSdkContract=1.1`
    to the build. Magnetar 2.4.3.13 and later compiles the default contract.
 

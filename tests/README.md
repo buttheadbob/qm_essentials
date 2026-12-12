@@ -29,9 +29,10 @@ extensionless `tests/docker/scripts/e2e-prepare`; a new extensionless shell scri
 
 The build finds the Space Engineers Dedicated Server and Magnetar on its own, or reads their
 folders from `Directory.Build.props.user` (`setup.py` writes it). The Quasar UI projects also need
-`Quasar.Plugin.Abstractions`: they look for `../quasar/Quasar.Plugin.Abstractions` beside the
-repository, and `QuasarPluginAbstractionsProject` (a project) or `QuasarPluginAbstractionsAssembly`
-(a DLL) in `Directory.Build.props.user` points at another copy. The unit tests read `PluginSdk.dll`
+`Quasar.Plugin.Abstractions` and `Quasar.Ui.Abstractions`: they look for them under
+`../quasar` beside the repository, and the `QuasarPluginAbstractionsProject` /
+`QuasarUiAbstractionsProject` (projects) or their `*Assembly` DLL overrides in
+`Directory.Build.props.user` point at another copy. The unit tests read `PluginSdk.dll`
 from `$(Magnetar)/Libraries/MagnetarInterim` (net10) and `MagnetarLegacy` (net48).
 
 The Quasar tests run on net10 only; the server tests run on both targets. net48 runs on Windows only.
