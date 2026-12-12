@@ -278,6 +278,13 @@ if [ ! -f "$DATA_DIR/.e2e-seeded" ]; then
     render "$IMAGE_DIR/seed/profile.json.tmpl" "$DATA_DIR/ConfigProfiles/$SERVER_ID/profile.json"
     render "$IMAGE_DIR/seed/rbac.json.tmpl" "$DATA_DIR/rbac.json"
 
+    # Quasar 1.8 asks for a one-time access setup on a fresh installation until
+    # it is completed; the browser tests expect the dashboard, not that prompt.
+    # The seeded state is the "self" choice, already completed.
+    mkdir -p "$DATA_DIR/HostedPanel"
+    cp "$IMAGE_DIR/seed/enrollment.json" "$DATA_DIR/HostedPanel/enrollment.json"
+    chmod 600 "$DATA_DIR/HostedPanel/enrollment.json"
+
     # What Quasar's "Create From Template" does for a server: the template's
     # world files, without the Backup folder, become a new save folder in the
     # server's saves path, which the server definition selects by name

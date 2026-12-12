@@ -53,7 +53,6 @@
             string? durationProblem = ProblemOf(index, DurationKey, SimSpeedView.DurationProblem(item));
             string? cooldownProblem = ProblemOf(index, CooldownKey, SimSpeedView.CooldownProblem(item));
             string? recoveryProblem = ProblemOf(index, RecoveryKey, SimSpeedView.RecoveryProblem(item));
-            string? stepsProblem = SimSpeedView.StepsProblem(item);
             string nameId = FieldId(index, NameKey);
             string compareId = FieldId(index, CompareKey);
             string ratioId = FieldId(index, RatioKey);
@@ -61,7 +60,6 @@
             string cooldownId = FieldId(index, CooldownKey);
             string hysteresisId = FieldId(index, HysteresisKey);
             string recoveryId = FieldId(index, RecoveryKey);
-            OptionFieldDto? stepsField = FieldNamed(SimSpeedView.StepsMember);
 
             <div class="ess-list-item" @key="item" role="group" aria-labelledby="@HeadId(index)">
                 <div class="ess-list-item-head">
@@ -194,24 +192,6 @@
                         }
                     </div>
 
-                    @if (stepsField is not null)
-                    {
-                        <div class="ess-list-field ess-list-field-wide">
-                            <span>Steps</span>
-                            <StructuredListEditor Option="StructuredListEditor.FieldOption(stepsField)"
-                                                  Value="@StepsJson(item)"
-                                                  ValueChanged="steps => SetStepsAsync(index, steps)"
-                                                  Disabled="@Disabled"
-                                                  Depth="1"
-                                                  AddLabel="Add step"
-                                                  ResetVersion="@ResetVersion"
-                                                  Reorder="true" />
-                            @if (stepsProblem is not null)
-                            {
-                                <small class="ess-list-field-desc">@stepsProblem</small>
-                            }
-                        </div>
-                    }
                 </div>
             </div>
         }
@@ -324,9 +304,6 @@
 
     private OptionFieldDto? FieldNamed(string name) =>
         Option.ItemFields.FirstOrDefault(field => string.Equals(field.Name, name, StringComparison.Ordinal));
-
-    private static string StepsJson(JsonObject item) =>
-        item[SimSpeedView.StepsMember]?.ToJsonString() ?? "[]";
 
     private static string CloneLabel(string caption) => "Clone " + caption;
 
@@ -500,22 +477,6 @@
             : bool.TryParse(args.Value?.ToString(), out bool parsed) && parsed;
         _drafts.Remove(DraftKey(index, RecoveryKey));
         SimSpeedView.ApplyHysteresis(ItemAt(index), on);
-        await PublishAsync();
-    }
-
-    private async Task SetStepsAsync(int index, string steps)
-    {
-        try
-        {
-            ItemAt(index)[SimSpeedView.StepsMember] = string.IsNullOrWhiteSpace(steps)
-                ? new JsonArray()
-                : JsonNode.Parse(steps);
-        }
-        catch (JsonException)
-        {
-            return;
-        }
-
         await PublishAsync();
     }
 

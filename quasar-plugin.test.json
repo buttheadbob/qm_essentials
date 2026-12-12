@@ -11,7 +11,7 @@
     "essentials.css"
   ],
   "browserSdkVersion": 1,
-  "quasarVersion": ">=1.7.0",
+  "quasarVersion": ">=1.8.15",
   "companionPlugins": [
     {
       "id": "EssentialsTest"

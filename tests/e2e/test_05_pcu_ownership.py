@@ -222,10 +222,14 @@ def parse_report(text: str) -> dict[str, dict[str, int]]:
     return report
 
 
-def run_confirmed(world: World, line: str) -> tuple[str, str]:
-    """Run a command twice, as its confirmation asks, and return both replies."""
+def run_confirmed(
+    world: World, line: str, after_prompt: Callable[[], None] | None = None
+) -> tuple[str, str]:
+    """Run a command twice, as its confirmation asks; check the world between the runs."""
     first = world.ess_text(line)
     expect_in(CONFIRM, first, f"first reply of {line}")
+    if after_prompt is not None:
+        after_prompt()
     second = world.ess_text(line)
     return first, second
 
@@ -260,7 +264,10 @@ def test_checkowner_names_the_owner_of_every_grid(
             blocks is not None and 0 < blocks <= grid.blocks,
             f"{grid.name}: {blocks} owned blocks of {grid.blocks}",
         )
-        expect_equal(list(report[grid.name]), [owner.name], "owners listed")
+        # Blocks a blueprint leaves unowned belong to nobody; the report shows them
+        # as 0, and the test only cares that no other player is named.
+        owners = [name for name in report[grid.name] if name != "0"]
+        expect_equal(owners, [owner.name], "owners listed")
     expect_not_in(other.name, text, "the other owner's name")
 
 
@@ -334,10 +341,14 @@ def test_transfer_to_an_identity(
     name, before = spawn(world, blueprint, old.identity_id, static=static)
 
     line = f"!ess admin {case.command} {new.name} {name}"
-    _, second = run_confirmed(world, line)
+    _, second = run_confirmed(
+        world,
+        line,
+        lambda: expect_equal(
+            state_of(group_of(world, name)), state_of(before), "after the prompt"
+        ),
+    )
 
-    # The first run only asked; nothing may have moved.
-    expect_equal(state_of(group_of(world, name)), state_of(before), "after the prompt")
     expect_in(case.start.format(new.name), second, "second reply")
     expect_in(case.done.format(new.name), second, "second reply")
     expect_not_in(CONFIRM, second, "second reply")
@@ -388,9 +399,14 @@ def test_transfer_to_nobody(
     name, before = spawn(world, blueprint, old.identity_id, static=static)
 
     line = f"!ess admin {case.command} {name}"
-    _, second = run_confirmed(world, line)
+    _, second = run_confirmed(
+        world,
+        line,
+        lambda: expect_equal(
+            state_of(group_of(world, name)), state_of(before), "after the prompt"
+        ),
+    )
 
-    expect_equal(state_of(group_of(world, name)), state_of(before), "after the prompt")
     expect_in(case.start, second, "second reply")
     expect_in(case.done, second, "second reply")
 

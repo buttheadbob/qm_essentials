@@ -66,14 +66,14 @@ server plugin with `dotnet build`, so a compile error stops the run with the com
 The same runner also runs a browser layer, `tests/e2e/ui`: Playwright and axe-core drive the Essentials
 page of Quasar (`/essentials-test`) in a headless Chromium inside the runner container, through its
 real workflows (config editor, profiles, auto commands, presets, permissions, Discord settings, homes,
-commands, keyboard use), take screenshots at three window sizes and run axe on every tab and dialog.
-That layer only drives a web page in the container: it opens no window on your desktop. Its tests are
-marked `ui`; `-NoUi` / `--no-ui` skips them. The Playwright image is large, and it has not been run
-by its author.
+sim speed, commands, keyboard use), take screenshots at three window sizes and run axe on every tab
+and dialog. That layer only drives a web page in the container: it opens no window on your desktop.
+Its tests are marked `ui`; `-NoUi` / `--no-ui` skips them. The Playwright image is large, but the
+full run, browser tests included, is verified and passes in Docker.
 
 It is not part of `./scripts/test.ps1`, and a plain `uv run pytest` skips it (`tests/e2e`, with the
-browser tests, is ignored in `pyproject.toml`). It has not been run by its author; the README says
-what the first run will probe and what rests on a guess.
+browser tests, is ignored in `pyproject.toml`). See [docker/README.md](docker/README.md) for the
+flags, what the run downloads, the volumes and what stays manual.
 
 Nothing in this repository automates a game client. There is no simulated keyboard or mouse for a
 game and no fake player that connects: commands run as the server console through Quasar's

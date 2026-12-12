@@ -55,7 +55,8 @@ internal static class E2EGrids
         E2EWorld.RequireSession();
         if (string.IsNullOrWhiteSpace(name))
             throw new E2EFailure("the grid needs a name");
-        if (!MySession.Static.Players.HasIdentity(ownerId))
+        // 0 is the game's "nobody": a grid without an owner is a case the tests cover.
+        if (ownerId != 0 && !MySession.Static.Players.HasIdentity(ownerId))
             throw new E2EFailure("no identity " + ArgParse.Inv(ownerId));
 
         MyObjectBuilder_CubeGrid[] builders = LoadBlueprint(blueprint);

@@ -76,7 +76,7 @@
                         JsonObject item = ItemAt(index);
                         IReadOnlyList<string> warnings = Warnings(index);
                         <div class="ess-list-table-row @(warnings.Count > 0 ? "has-warning" : "")" @key="item" role="group" tabindex="-1"
-                             aria-label="@Caption(item, index)" @ref="_rowRefs[index]"
+                             aria-label="@("Entry " + Caption(item, index))" @ref="_rowRefs[index]"
                              style="grid-template-columns: @TableColumns">
                             @foreach (OptionFieldDto field in Option.ItemFields)
                             {
@@ -841,11 +841,18 @@
         && value.TryGetValue<bool>(out bool flag)
         && flag;
 
-    private static string Number(JsonObject item, string name) =>
-        item[name] is JsonValue value
-        && value.TryGetValue<double>(out double number)
-            ? number.ToString("G", CultureInfo.InvariantCulture)
-            : "0";
+    private static string Number(JsonObject item, string name)
+    {
+        if (item[name] is not JsonValue value)
+            return "0";
+        if (value.TryGetValue<double>(out double number))
+            return number.ToString("G", CultureInfo.InvariantCulture);
+        // A whole number typed in the editor is stored as a long, and TryGetValue<double> is
+        // false for it; a copy or a reload would then show 0 instead of the value.
+        if (value.TryGetValue<long>(out long whole))
+            return whole.ToString(CultureInfo.InvariantCulture);
+        return "0";
+    }
 
     private static string Raw(JsonObject item, string name) =>
         item[name]?.ToJsonString() ?? "";

@@ -168,7 +168,9 @@ A Sens Essentials Sim Speed event keeps its settings: its Duration becomes `Trig
 seconds), its Cooldown becomes `Interval`, and Enable Hysteresis and Recovery Ratio become
 `HysteresisEnabled` and `HysteresisRatio`. A cooldown of zero becomes one second, the shortest
 the once-a-second check can honour. A file that leaves Duration and Cooldown out gets the Sens
-Essentials defaults, 5 seconds and 30 seconds.
+Essentials defaults, 5 seconds and 30 seconds. Its steps import with the command and are edited
+on its **Auto Commands** card on the **Config** tab; the **Sim Speed** tab edits only the
+heuristic fields.
 
 A trigger that is not one of the known triggers imports as Disabled and the report says so. A time that
 cannot be read is repaired where Sens Essentials ran with a value (a Scheduled command runs at

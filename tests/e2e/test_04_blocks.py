@@ -106,7 +106,7 @@ class Selector:
     def phrase(self, count: int) -> str:
         """Return the words of an on, off or remove reply after the verb."""
         if self.kind == "general":
-            return f"{count} {self.value} blocks"
+            return f"{count} blocks in category {self.value}"
         return f"{count} blocks of {self.kind} {self.value}"
 
     def counted(self, count: int) -> str:
@@ -414,16 +414,18 @@ def test_blocks_are_addressed_by_cleanup_conditions(world: World, form: str) -> 
 
 @pytest.mark.parametrize("verb", list(VERB_PREFIX))
 @pytest.mark.parametrize("kind", ["type", "subtype"])
-def test_blocks_that_match_nothing_are_reported_as_zero(
+def test_blocks_with_an_unknown_selector_are_refused(
     world: World, verb: str, kind: str
 ) -> None:
-    """Check that a selector no block has gives a count of 0 and changes nothing."""
+    """Check that a selector the world does not define is refused and changes nothing."""
     yard = spawn_yard(world)
     before = read_yard(world, yard)
     text = world.ess_text(
         f"!ess admin blocks {verb} {kind} {MISSING_BLOCK} {yard.only('a')}"
     )
-    expect_in(f"{VERB_PREFIX[verb]} 0 blocks of {kind} {MISSING_BLOCK}.", text, verb)
+    expect_in(
+        f"Unknown block {kind} '{MISSING_BLOCK}'. Nothing was changed.", text, verb
+    )
     for key, grid in read_yard(world, yard).items():
         expect_untouched(before[key], grid)
 
@@ -434,7 +436,7 @@ def test_blocks_that_match_nothing_are_reported_as_zero(
     [
         ("bogus", "Unknown cleanup condition 'bogus'."),
         ("name", "Cleanup condition 'name' requires an argument."),
-        ("blockslessthan abc", "Could not parse integer argument 'abc'."),
+        ("blockslessthan abc", "Condition 'blockslessthan' could not read 'abc' as a whole number."),
     ],
 )
 def test_blocks_report_bad_conditions_and_change_nothing(

@@ -210,8 +210,11 @@ public sealed class EconomyCommands : EssentialsCommandModule
         if (EssentialsPorts.Config()?.PublicBalances != false)
             return true;
 
+        // The caller's rank as the dispatcher read it. Asking the game again would
+        // give the same answer to a real chat line; it would not for a caller the
+        // host hands over with an explicit rank, such as a test or the Quasar page.
         return Context.Caller.IsConsole
-            || Admin.GetPromoteLevel(Context.Caller.SteamId) >= MyPromoteLevel.Admin;
+            || Context.Caller.PromoteLevel >= MyPromoteLevel.Admin;
     }
 
     [Command("econ pay", "Pay another online player from your account.")]

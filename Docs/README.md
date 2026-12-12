@@ -36,9 +36,10 @@ All settings are edited in the Quasar web UI, generated from the plugin's
 | **Migration** | What to do with a legacy config after a verified import. |
 
 The companion Quasar plugin adds an **Essentials** page (config editor, a **Sim Speed**
-tab for the simulation speed auto commands, named config profiles, homes admin and backup,
+tab for the simulation speed heuristics, named config profiles, homes admin and backup,
 log drain, migration, an **Instructions** tab and a command console) and the `/essentials` Discord
-command. In the config editor a removed row can be put back with **Undo** until the next edit,
+command. The page uses Quasar's own theme tokens, so it follows the theme the administrator
+sets in Quasar. In the config editor a removed row can be put back with **Undo** until the next edit,
 auto commands, presets, steps and their items can be moved up and down, and a row that will not
 run shows a warning with the reason. An auto command shows only the fields its trigger uses, and a
 time that cannot be read is marked red. Profiles can be renamed and duplicated, a profile that

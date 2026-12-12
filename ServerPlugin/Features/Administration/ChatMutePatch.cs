@@ -14,7 +14,7 @@ namespace ServerPlugin;
 public static class ChatMutePatch
 {
     [HarmonyPriority(Priority.Last)]
-    [EnsureCode("98d349e2")]
+    [EnsureCode("98d349e2|d6f22d12")]
     public static bool Prefix(ChatMsg msg)
     {
         try

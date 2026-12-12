@@ -8,6 +8,11 @@ in as an administrator, as it does for a browser on the Quasar machine. Every
 test starts from the baseline of the parent conftest (the world reset and the
 default config applied), because that autouse fixture runs before ``ui`` opens
 the page.
+
+The browser context lives for the whole session: Quasar keeps at most 32 browser
+sessions per signed-in owner, and a fresh context per test would use one each
+until the SDK endpoint answers 429. Pages are still created and closed per test,
+so every test starts from a freshly loaded page.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ from .page import (
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
-    from playwright.sync_api import Browser
+    from playwright.sync_api import Browser, BrowserContext
 
 FAILED = pytest.StashKey[bool]()
 
@@ -56,14 +61,9 @@ def browser() -> Iterator[Browser]:
             chromium.close()
 
 
-@pytest.fixture
-def ui(browser: Browser, request: pytest.FixtureRequest) -> Iterator[EssentialsUi]:
-    """Open the Essentials page of the test identity in a fresh browser context.
-
-    The context allows the clipboard (the page's Copy buttons), ignores the
-    page's content security policy so axe can be injected, and is closed after
-    the test. A failed test leaves a screenshot of the page as it was.
-    """
+@pytest.fixture(scope="session")
+def context(browser: Browser) -> Iterator[BrowserContext]:
+    """Return the one browser context of the session, with its Quasar session."""
     context = browser.new_context(
         base_url=BASE_URL,
         viewport={"width": DESKTOP[1], "height": DESKTOP[2]},
@@ -72,6 +72,20 @@ def ui(browser: Browser, request: pytest.FixtureRequest) -> Iterator[EssentialsU
         locale="en-US",
     )
     context.set_default_timeout(ACTION_TIMEOUT_MS)
+    try:
+        yield context
+    finally:
+        context.close()
+
+
+@pytest.fixture
+def ui(context: BrowserContext, request: pytest.FixtureRequest) -> Iterator[EssentialsUi]:
+    """Open the Essentials page in a fresh page of the session's context.
+
+    The context allows the clipboard (the page's Copy buttons) and ignores the
+    page's content security policy so axe can be injected. A failed test leaves
+    a screenshot of the page as it was.
+    """
     page = context.new_page()
     essentials = EssentialsUi(page, request.node.name)
     try:
@@ -82,4 +96,4 @@ def ui(browser: Browser, request: pytest.FixtureRequest) -> Iterator[EssentialsU
         if request.node.stash.get(FAILED, False):
             with contextlib.suppress(PlaywrightError):
                 essentials.shot("failed")
-        context.close()
+        page.close()

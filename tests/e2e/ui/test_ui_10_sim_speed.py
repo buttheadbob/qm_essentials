@@ -5,14 +5,15 @@
 Covered: the tab in the tab bar (before Automation) and its note about the
 hysteresis, Add with the defaults, editing every field (name, compare,
 threshold ratio, duration as HH:MM:SS, cooldown, the hysteresis checkbox that
-enables the recovery ratio), steps (add, reorder with the move buttons, remove),
-Apply and the config the server then holds (TriggerCount in seconds, Interval as
-typed), ``!ess admin listauto`` and ``automation.read``, Clone (the copy keeps
-the Sim Speed trigger, gets a unique name and its own steps), the dirty state,
-Reset, that the tab and the Auto Commands list show the same entries (a changed
-trigger moves an event in or out of the tab), the messages for refused values
-(ratios, duration, cooldown, names) and that a refused text is not saved,
-keyboard use, axe, and no sideways scroll at 390 px.
+enables the recovery ratio), Apply and the config the server then holds
+(TriggerCount in seconds, Interval as typed), ``!ess admin listauto`` and
+``automation.read``, Clone (the copy keeps the Sim Speed trigger and gets a
+unique name), the dirty state, Reset, that the tab and the Auto Commands list
+show the same entries (a changed trigger moves an event in or out of the tab),
+the messages for refused values (ratios, duration, cooldown, names) and that a
+refused text is not saved, keyboard use, axe, and no sideways scroll at 390 px.
+The tab edits only the heuristic; the event's steps are on its Auto Commands
+card on the Config tab, so there is no Step editor here.
 
 Not covered: that an event fires when sim speed drops (that is the server's
 timer, covered by the unit tests of the scheduler and of the hysteresis).
@@ -51,8 +52,6 @@ LESS_THAN = ("LessThan", 0)
 GREATER_THAN = ("GreaterThan", 1)
 DEFAULT_NAME = "Sim speed event"
 COPY = " copy"
-STEP_COMMAND = '!notify "Warning Sim Speed Drop" 20000 Blue'
-STEP_DELAY = "00:00:10"
 DURATION_TEXT = "01:02:03"
 DURATION_SECONDS = 3723.0
 COOLDOWN_TEXT = "00:10:30"
@@ -75,7 +74,6 @@ COOLDOWN_MESSAGE = (
 )
 NAME_REQUIRED = "Name is required."
 NAME_TAKEN = "Another auto command already has this name."
-NO_STEPS = "An event without steps does not run. Add a step."
 NOTE_START = "Hysteresis prevents rapid re-triggering"
 
 FOCUS_LABEL = """
@@ -143,38 +141,6 @@ def add_event(editor: ListEditor, name: str) -> Locator:
     return row
 
 
-def add_step(steps: ListEditor, command: str, delay: str = STEP_DELAY) -> None:
-    """Add a step to an event and fill its command and delay."""
-    index = steps.count()
-    steps.add()
-    steps.row(index).wait_for()
-    steps.fill(index, "Command", command)
-    steps.fill(index, "Delay", delay)
-
-
-def commands(steps: ListEditor) -> list[str]:
-    """Return the commands of the steps in the order the page shows them."""
-    return [steps.value(index, "Command") for index in range(steps.count())]
-
-
-def wait_commands(steps: ListEditor, expected: list[str]) -> None:
-    """Wait until the steps show these commands in this order."""
-    wait_for(
-        lambda: commands(steps) == expected,
-        f"the steps {expected!r} (the page shows {commands(steps)!r})",
-        WAIT_SECONDS,
-        POLL_SECONDS,
-    )
-
-
-def move_button(steps: ListEditor, index: int, *, down: bool) -> Locator:
-    """Return the Move up or Move down button of one step."""
-    kind = "down" if down else "up"
-    return steps.row(index).locator(
-        f":scope > .ess-list-item-head > .ess-list-row-actions > .ess-list-move-{kind}"
-    )
-
-
 def events_on_server(world: World) -> list[dict[str, object]]:
     """Return the auto commands of the live config."""
     return config_list(world, AUTO)
@@ -239,8 +205,6 @@ def test_add_creates_an_event_with_the_defaults(
     recovery = control(row, "Recovery Ratio")
     expect(recovery.is_disabled(), "the recovery ratio is enabled without hysteresis")
     expect_equal(recovery.input_value(), "0.7", "recovery ratio")
-    expect_equal(editor.nested(0).count(), 0, "steps of a new event")
-    expect_in(NO_STEPS, row.inner_text(), "the hint about the missing steps")
     expect_equal(errors(row), [], "messages of a new event")
     ui.wait_config_state("Unsaved changes")
     expect_in("!", ui.page.locator(f"#{TAB_ID}").inner_text(), "tab badge")
@@ -286,7 +250,6 @@ def fill_every_field(editor: ListEditor, name: str) -> None:
     enter(control(row, "Cooldown"), COOLDOWN_TEXT)
     control(row, "Enable Hysteresis").set_checked(True)
     enter(control(row, "Recovery Ratio"), RECOVERY_TEXT)
-    add_step(editor.nested(0), STEP_COMMAND)
 
 
 def check_every_field_on_server(world: World, name: str) -> None:
@@ -304,10 +267,6 @@ def check_every_field_on_server(world: World, name: str) -> None:
     expect_equal(
         as_float(member(entry, "HysteresisRatio")), float(RECOVERY_TEXT), "recovery"
     )
-    steps = [as_dict(step, "step") for step in as_list(member(entry, "Steps"))]
-    expect_equal(len(steps), 1, "steps on the server")
-    expect_equal(member(steps[0], "Command"), STEP_COMMAND, "step command")
-    expect_equal(member(steps[0], "Delay"), STEP_DELAY, "step delay")
 
 
 def test_every_field_is_edited_applied_and_read_back(
@@ -337,48 +296,15 @@ def test_every_field_is_edited_applied_and_read_back(
     expect_equal(recovery.input_value(), RECOVERY_TEXT, "recovery")
 
 
-def test_steps_are_added_reordered_and_removed(
-    ui: EssentialsUi, world: World
-) -> None:
-    """The move buttons reorder the steps; the order is the one the server runs."""
-    name = world.unique("uisteps")
-    editor = open_tab(ui)
-    add_event(editor, name)
-    steps = editor.nested(0)
-    for text in ("one", "two", "three"):
-        add_step(steps, text)
-    wait_commands(steps, ["one", "two", "three"])
-    expect(move_button(steps, 0, down=False).is_disabled(), "first step moves up")
-    expect(move_button(steps, 2, down=True).is_disabled(), "last step moves down")
-    named = steps.row(1).get_by_role("button", name=re.compile(r"^Move two (up|down)$"))
-    expect_equal(named.count(), 2, "move buttons named after the step")
-
-    move_button(steps, 0, down=True).click()
-    wait_commands(steps, ["two", "one", "three"])
-    steps.wait_focus(1)
-    move_button(steps, 2, down=False).click()
-    wait_commands(steps, ["two", "three", "one"])
-    steps.remove(1)
-    wait_commands(steps, ["two", "one"])
-    ui.apply()
-
-    saved = events_on_server(world)
-    stored = [as_dict(step, "step") for step in as_list(member(saved[0], "Steps"))]
-    expect_equal([member(step, "Command") for step in stored], ["two", "one"], "order")
-    expect_equal(len(listed(world, name, "SimSpeed")), 1, "listauto lines")
-    expect_in("2 step(s)", listed(world, name, "SimSpeed")[0], "step count")
-
-
 def test_clone_keeps_the_trigger_and_gives_a_unique_name(
     ui: EssentialsUi, world: World
 ) -> None:
-    """A clone stays on the tab, copies the hysteresis settings and the steps."""
+    """A clone stays on the tab and copies the hysteresis settings."""
     name = world.unique("uiclone")
     editor = open_tab(ui)
     row = add_event(editor, name)
     control(row, "Enable Hysteresis").set_checked(True)
     enter(control(row, "Recovery Ratio"), RECOVERY_TEXT)
-    add_step(editor.nested(0), STEP_COMMAND)
 
     editor.clone(0)
     expect_equal(editor.count(), 2, "events after Clone")
@@ -387,11 +313,6 @@ def test_clone_keeps_the_trigger_and_gives_a_unique_name(
     expect_equal(control(copy, "Name").input_value(), name + COPY, "name of the copy")
     expect(control(copy, "Enable Hysteresis").is_checked(), "hysteresis not copied")
     expect_equal(control(copy, "Recovery Ratio").input_value(), RECOVERY_TEXT)
-    copied = editor.nested(1)
-    expect_equal(commands(copied), [STEP_COMMAND], "steps of the copy")
-    copied.fill(0, "Command", "changed in the copy")
-    expect_equal(commands(editor.nested(0)), [STEP_COMMAND], "steps of the original")
-    copied.fill(0, "Command", STEP_COMMAND)
 
     editor.clone(0)
     editor.row(2).wait_for()
@@ -448,8 +369,8 @@ def test_the_tab_and_the_auto_commands_list_share_their_events(
     expect_equal(auto.count(), 1, "auto commands on the Config tab")
     expect_equal(auto.value(0, "Trigger"), "SimSpeed", "trigger on the Config tab")
     expect_equal(auto.value(0, "Name"), name, "name on the Config tab")
-    expect_equal(auto.value(0, "TriggerCount"), "5", "seconds on the Config tab")
-    expect_equal(auto.value(0, "Interval"), DEFAULT_COOLDOWN, "interval")
+    expect_equal(auto.value(0, "Duration"), "5", "seconds on the Config tab")
+    expect_equal(auto.value(0, "Cooldown"), DEFAULT_COOLDOWN, "interval")
     auto.pick(0, "Trigger", "Timed (every interval)")
 
     editor = open_tab(ui)
@@ -491,6 +412,7 @@ def test_refused_ratios_show_a_message_and_are_not_saved(
     expect_equal(as_float(member(entry, "HysteresisRatio")), DEFAULT_RATIO, "recovery")
 
     enter(control(editor.row(0), "Threshold Ratio"), "1")
+    enter(control(editor.row(0), "Recovery Ratio"), "0.7")
     wait_errors(editor.row(0), [])
 
 
@@ -572,7 +494,6 @@ def test_the_keyboard_reaches_every_control(ui: EssentialsUi) -> None:
         "Duration (HH:MM:SS)",
         "Cooldown (HH:MM:SS)",
         "Enable Hysteresis",
-        "Add step",
         "Add sim speed event",
     ]
     seen: list[str] = []
@@ -605,9 +526,6 @@ def test_the_tab_passes_axe_and_does_not_scroll_sideways_on_a_phone(
     editor = open_tab(ui)
     row = add_event(editor, "Lag warning")
     control(row, "Enable Hysteresis").set_checked(True)
-    steps = editor.nested(0)
-    add_step(steps, STEP_COMMAND)
-    add_step(steps, "!ess admin listauto")
     ui.check_axe("sim-speed-event")
 
     enter(control(row, "Threshold Ratio"), "2")

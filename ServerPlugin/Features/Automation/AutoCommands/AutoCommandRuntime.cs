@@ -88,7 +88,9 @@ internal sealed class AutoCommandRuntime : IStepOwner
     {
         get
         {
-            if (!HasSteps)
+            // A sim speed event without steps is still a valid heuristic: the
+            // steps are edited on the automation entry, not in the sim speed tab.
+            if (!HasSteps && config.Trigger != AutoTrigger.SimSpeed)
                 return NoStepsProblem;
 
             string time = AutoCommandRules.TimeProblem(config);

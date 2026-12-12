@@ -1,11 +1,12 @@
 #nullable enable
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Discord;
 using EssentialsQuasar.Services;
 using EssentialsQuasar.Ui;
 using Microsoft.Extensions.Logging;
 using Quasar.Plugin.Abstractions.Discord;
+using SimpleDiscordNet.Commands;
+using SimpleDiscordNet.Primitives;
 
 namespace EssentialsQuasar.Discord;
 
@@ -66,15 +67,10 @@ public sealed class EssentialsInteractionButtons : IQuasarDiscordInteractionHand
         return id;
     }
 
-    public async Task HandleAsync(IDiscordInteraction interaction, CancellationToken cancellationToken)
+    public async Task HandleAsync(InteractionContext interaction, CancellationToken cancellationToken)
     {
         Cleanup();
-        string customId = interaction switch
-        {
-            IComponentInteraction component => component.Data.CustomId,
-            IModalInteraction modal => modal.Data.CustomId,
-            _ => "",
-        };
+        string customId = interaction.CustomId ?? "";
 
         if (!customId.StartsWith(CustomIdPrefix + ":", StringComparison.Ordinal))
         {
@@ -95,14 +91,7 @@ public sealed class EssentialsInteractionButtons : IQuasarDiscordInteractionHand
         if (action == "cancel")
         {
             PendingActions.TryRemove(id, out _);
-            if (interaction is IComponentInteraction cancel)
-                await cancel.UpdateAsync(message =>
-                {
-                    message.Content = "Cancelled.";
-                    message.Components = new ComponentBuilder().Build();
-                });
-            else
-                await interaction.RespondAsync("Cancelled.", ephemeral: true);
+            await interaction.UpdateAsync("Cancelled.", Array.Empty<IComponent>());
             return;
         }
 
@@ -115,7 +104,7 @@ public sealed class EssentialsInteractionButtons : IQuasarDiscordInteractionHand
             return;
         }
 
-        if (pending.UserId != interaction.User.Id)
+        if (pending.UserId != (interaction.User?.Id ?? 0))
         {
             await interaction.RespondAsync(
                 "This confirmation belongs to another user.",
@@ -156,14 +145,7 @@ public sealed class EssentialsInteractionButtons : IQuasarDiscordInteractionHand
                 ? $"Deleted home '{pending.Home}' of {pending.Player}."
                 : EssentialsCompanion.ErrorOf(response);
 
-            if (interaction is IComponentInteraction component)
-                await component.UpdateAsync(message =>
-                {
-                    message.Content = text;
-                    message.Components = new ComponentBuilder().Build();
-                });
-            else
-                await interaction.RespondAsync(text, ephemeral: true);
+            await interaction.UpdateAsync(text, Array.Empty<IComponent>());
         }
         catch (Exception e)
         {

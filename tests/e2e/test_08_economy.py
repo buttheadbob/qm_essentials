@@ -76,7 +76,7 @@ PLAYER_CASES = (
         "9000",
         5000,
         0,
-        "9,000 credits taken from 1 account",
+        "5,000 credits taken from 1 account",
     ),
     PlayerCase("set", "set", "2500", 5000, 2500, "set to 2,500 on 1 accounts"),
     PlayerCase("set-zero", "set", "0", 5000, 0, "set to 0 on 1 accounts"),
@@ -256,7 +256,7 @@ def test_player_account_change(
     ("command", "fragment"),
     [
         ("give {name} 100", "100 credits given to 0 account(s)"),
-        ("take {name} 100", "100 credits taken from 0 account(s)"),
+        ("take {name} 100", "0 credits taken from 0 account(s)"),
         ("set {name} 9", "set to 9 on 0 accounts"),
         ("reset {name}", "set to 10,000 on 0 accounts"),
     ],

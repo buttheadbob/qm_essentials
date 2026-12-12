@@ -92,11 +92,15 @@ Notes:
   **8**; the ninth is refused. Different commands (including ones started via `RunAuto`)
   run concurrently.
 - A command with a problem does not run on its own, and says why in `!ess admin listauto`
-  and once in the log. Problems are: no steps, an `Interval` that is not a time or not
+  and once in the log. Problems are: no steps on a command whose trigger is not `SimSpeed`,
+  an `Interval` that is not a time or not
   suitable for the trigger, a step `Delay` that is not a time, and, for `SimSpeed`, a
   `TriggerRatio` or hysteresis ratio outside 0 to 1. A `Timed` command that had no steps
   runs as soon as it has some; a `Scheduled` one does so the same day when its time has
   passed, and otherwise waits for its next time.
+- A `SimSpeed` event may be saved without steps so its heuristic can be configured first.
+  It does not run until steps are added on its card in the **Auto Commands** list on the
+  **Config** tab; that card marks it **Will not run: it has no steps.**
 - Triggers are evaluated about once per second; running sequences advance every
   frame.
 
@@ -186,10 +190,13 @@ Each event shows these fields:
 | **Cooldown (HH:MM:SS)** | `Interval` | The wait before the event can run again, `HH:MM:SS` (hours 00 to 23) or `D:HH:MM:SS`, at least `00:00:01`. `HH:MM:SS` is stored as typed; `D:HH:MM:SS` is stored as `D.HH:MM:SS`. |
 | **Enable Hysteresis** | `HysteresisEnabled` | Off by default; see [Sim speed hysteresis](#sim-speed-hysteresis). |
 | **Recovery Ratio** | `HysteresisRatio` | A number from 0 to 1. Disabled until **Enable Hysteresis** is ticked; ticking it writes 0.7 when no ratio is set. |
-| **Steps** | `Steps` | The steps of the event, with Add, Clone, Remove and **Move up** / **Move down** buttons to reorder them. |
 
-A new event is Less than 0.7 for `00:00:05`, with a cooldown of `00:00:30`, no hysteresis, a
-recovery ratio of 0.7 and no steps. An event without steps does not run, and the tab says so.
+A new event is Less than 0.7 for `00:00:05`, with a cooldown of `00:00:30`, no hysteresis,
+a recovery ratio of 0.7 and no steps. This tab edits only the heuristic - the trigger fields
+above. The event's **Steps** are added on its card in the **Auto Commands** list on the
+**Config** tab, because both tabs edit the same list. Saving an event without steps is
+allowed, but it does not run until it has them, and the Config tab marks it **Will not run:
+it has no steps.**
 
 A value that is not valid (a ratio outside 0 to 1, a duration or cooldown that is not a time, an
 empty or repeated name) shows a message under its field. The text is kept in the field so it can

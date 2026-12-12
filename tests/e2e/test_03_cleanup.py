@@ -79,8 +79,8 @@ ERROR_CASES = (
     ("name haspower", "Cleanup condition 'name' requires an argument."),
     ("ownedby", "Cleanup condition 'ownedby' requires an argument."),
     ("haspower x", "Cleanup condition 'haspower' does not accept an argument."),
-    ("blockslessthan abc", "Could not parse integer argument 'abc'."),
-    ("centerdistancelessthan abc", "Could not parse number argument 'abc'."),
+    ("blockslessthan abc", "Condition 'blockslessthan' could not read 'abc' as a whole number."),
+    ("centerdistancelessthan abc", "Condition 'centerdistancelessthan' could not read 'abc' as a number."),
     ("name (", "Invalid regex:"),
 )
 
@@ -548,11 +548,6 @@ def test_cleanup_owner_type_nobody_matches_grids_without_an_owner(
 @pytest.mark.parametrize(
     "conditions",
     [
-        "hasgridtype bogus",
-        "hasownertype bogus",
-        "hastype NoSuchBlockType",
-        "hassubtype NoSuchSubtype",
-        "ownedby NoSuchOwnerName",
         "name ^NoSuchGridName$",
         "haspilot",
         "insideplanet",
@@ -568,6 +563,33 @@ def test_cleanup_conditions_that_match_nothing(
     check_scan(world, line, 0)
     check_list(world, fleet.grids, line, frozenset())
     check_delete(world, fleet.base, line, frozenset())
+
+
+@pytest.mark.parametrize(
+    ("conditions", "fragment"),
+    [
+        (
+            "hasgridtype bogus",
+            "Unknown grid type 'bogus'. Use large, small, ship or static.",
+        ),
+        (
+            "hasownertype bogus",
+            "Unknown owner type 'bogus'. Use npc, nobody, player or pirates.",
+        ),
+        ("hastype NoSuchBlockType", "Unknown block type 'NoSuchBlockType'."),
+        ("hassubtype NoSuchSubtype", "Unknown block subtype 'NoSuchSubtype'."),
+        ("ownedby NoSuchOwnerName", "No player or identity called 'NoSuchOwnerName'."),
+    ],
+)
+def test_cleanup_conditions_with_unknown_values_are_refused(
+    world: World, conditions: str, fragment: str
+) -> None:
+    """Check that a value the world does not define stops the command and leaves the grids."""
+    fleet = spawn_fleet(world)
+    line = f"{conditions} name ^{fleet.base}-"
+    text = world.ess_text(f"!ess admin cleanup scan {line}")
+    expect_in(fragment, text, conditions)
+    expect_equal(_present(world, fleet.base), frozenset(fleet.grids), "grids left")
 
 
 def test_cleanup_player_distance_greater_matches_when_no_player_is_online(
@@ -605,8 +627,9 @@ def test_cleanup_matches_whole_groups(world: World) -> None:
     expect(len(group) > 1, f"the rotor ship is not a group: {sorted(group)}")
     anchor = f"name ^{base}-"
     single = frozenset({f"{base}-solo"})
-    # The subgrid is called <name>-sub1, so an end anchor skips the whole group.
-    check_list(world, grids, f"name ^{base}-rotor$ {anchor}", frozenset())
+    # A condition that matches one grid of a group selects the whole group, even
+    # when an end anchor names only the main grid; the subgrid is <name>-sub1.
+    check_list(world, grids, f"name ^{base}-rotor$ {anchor}", group)
     check_list(world, grids, f"name ^{base}-solo$ {anchor}", single)
     check_scan(world, f"name ^{base}-rotor {anchor}", len(group))
     check_list(world, grids, f"name ^{base}-rotor {anchor}", group)

@@ -13,7 +13,7 @@ public static class InfoCommandPatch
 {
     // The host's registered commands run first; configured info names fill only unused roots.
     [HarmonyPriority(Priority.Low)]
-    [EnsureCode("98d349e2")]
+    [EnsureCode("98d349e2|d6f22d12")]
     public static bool Prefix(ChatMsg msg)
     {
         if (!ChatChannelIds.IsPlayerChannel(msg.Channel))

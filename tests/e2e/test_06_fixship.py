@@ -170,9 +170,9 @@ def run_confirmed(world: World, line: str, name: str) -> str:
 
 
 def logged(world: World, name: str) -> int:
-    """Return how many ShipFixer log lines name a grid in the Magnetar log."""
+    """Return how many ShipFixer log lines name a grid in the server log."""
     lines = world.client.log_lines(
-        "magnetar",
+        "server",
         LOG_NEEDLE.format(name),
         lines=5000,
         server_id=world.server_id,

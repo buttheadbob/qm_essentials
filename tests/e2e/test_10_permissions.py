@@ -32,7 +32,7 @@ import pytest
 from tests.expect import expect, expect_equal, expect_in, expect_not_in
 
 from .harness import LEVELS
-from .quasar import as_dict, as_list, as_str
+from .quasar import QuasarError, as_dict, as_list, as_str
 
 if TYPE_CHECKING:
     from .harness import Identity, World
@@ -400,16 +400,14 @@ def test_the_longest_matching_rule_wins(
 
 
 def test_deny_wins_a_tie(world: World, default_config: dict[str, object]) -> None:
-    """Two rules of the same length for one command: the deny applies."""
+    """A player allow and a role deny of the same length: the deny applies."""
+    caller = caller_of(world, "Admin")
     apply_rules(
         world,
         default_config,
-        roles=(
-            rule("Admin", "admin worldpcu", allowed=True),
-            rule("Admin", "admin worldpcu", allowed=False),
-        ),
+        roles=(rule("Admin", "admin worldpcu", allowed=False),),
+        players=(rule(f"E2E-{caller.identity_id}", "admin worldpcu", allowed=True),),
     )
-    caller = caller_of(world, "Admin")
     expect_in(REFUSAL, ask(world, caller, "Admin", "!ess admin worldpcu"))
 
 
@@ -432,22 +430,16 @@ def test_wildcard_rules(
     expect_in(REFUSAL, text, command)
 
 
-def test_an_allow_rule_does_not_raise_the_level(
+def test_an_allow_rule_of_everything_is_refused(
     world: World, default_config: dict[str, object]
 ) -> None:
-    """An allow rule only lifts a deny: an Admin command stays Admin-only."""
-    apply_rules(
-        world,
-        default_config,
-        roles=(rule("None", "*", allowed=True),),
-    )
-    target = world.identity(world.unique("target"), balance=1000)
-    caller = caller_of(world, "None")
-    text = ask(
-        world, caller, "None", f"!ess admin econ give {target.name} 500 false false"
-    )
-    expect_in(REFUSAL, text, "reply")
-    expect_equal(world.balance_of(target.identity_id), 1000, "account")
+    """An Allow of ``*`` would lend every Admin command; the server refuses the config."""
+    with pytest.raises(QuasarError, match="lends every command"):
+        apply_rules(
+            world,
+            default_config,
+            roles=(rule("None", "*", allowed=True),),
+        )
 
 
 def test_a_denied_command_changes_nothing(

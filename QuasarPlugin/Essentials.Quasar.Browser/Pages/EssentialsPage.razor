@@ -2025,6 +2025,7 @@
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            _error = "";
             _notice = $"Copied {what}.";
             Toast(_notice);
         }

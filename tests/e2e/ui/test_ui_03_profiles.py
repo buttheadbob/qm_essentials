@@ -50,7 +50,7 @@ SECOND_VALUE = 66
 
 def save_profile(ui: EssentialsUi, name: str) -> None:
     """Type a profile name into Save as and click Save profile."""
-    box = ui.page.get_by_placeholder("Profile name")
+    box = ui.page.get_by_placeholder("Profile name", exact=True)
     box.fill(name)
     box.press("Tab")
     ui.dismiss_alerts()
@@ -145,8 +145,15 @@ def test_the_assignment_checkbox_applies_a_profile_automatically(
         expect_equal(assignment_targets(world, name), [], "targets before")
 
         ui.dismiss_alerts()
-        checkbox.check()
-        ui.wait_notice(f"Profile '{name}' will be applied automatically.")
+        ui.page.locator(".ess-alert-error").wait_for(state="detached")
+        checkbox.click()
+        ui.dialog.wait_for(state="visible")
+        ui.confirm_dialog("Replace settings")
+        ui.wait_notice(
+            f"Profile '{name}' was applied to",
+            f"Profile '{name}' will be applied automatically.",
+        )
+        expect(checkbox.is_checked(), "the checkbox did not stay checked after the confirm")
         expect_equal(assignment_targets(world, name), [server_target(world)], "targets")
         card = ui.page.locator(".ess-sync-card", has_text=name)
         card.wait_for(state="visible")

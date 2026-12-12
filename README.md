@@ -12,7 +12,9 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
 - **Auto commands** — timed, scheduled and triggered server command sequences:
   restart/shutdown countdowns, cleanup passes, MOTD reminders, player votes, and
   shell-script hooks. Sim speed events (an auto command with the Simulation speed trigger,
-  optionally with hysteresis) have their own **Sim Speed** tab in the Quasar page. See
+  optionally with hysteresis) have their own **Sim Speed** tab in the Quasar page, which edits
+  only the heuristic (threshold, duration, cooldown and hysteresis); the event's steps stay on
+  its Auto Commands card on the Config tab. See
   [Docs/AutoCommands.md](Docs/AutoCommands.md).
 - **Server control** — save, reload config, restart and stop, with `!ess admin`
   chat commands and warning sequences.
@@ -103,7 +105,8 @@ complete, generated command reference lives in
 - [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 - Python 3.12 or newer, for `setup.py`
 - The [Quasar](https://github.com/CometWorks/quasar) source or its
-  `Quasar.Plugin.Abstractions` assemblies, for the companion UI projects
+  `Quasar.Plugin.Abstractions` assemblies (Quasar 1.8.15 or newer), for the companion UI
+  projects
 
 ## Setup
 
@@ -186,10 +189,12 @@ A standalone server keeps the settings in `Essentials.cfg` in its data folder. O
 cluster the nodes take the values the cluster staged instead and never read that file, so
 change them in Quasar.
 
-The Quasar UI plugin requires **Quasar 1.7.0 or newer**. Its page is a separate
-WebAssembly browser assembly (`Essentials.Quasar.Browser.dll`); the worker adapter
-keeps game state, files, Discord and authorization, and exposes only the browser
-SDK operations the page needs.
+The Quasar UI plugin requires **Quasar 1.8.15 or newer** (the SimpleDiscordNet
+Discord contract and the native UI kit). Its page is a separate WebAssembly
+browser assembly (`Essentials.Quasar.Browser.dll`); the worker adapter keeps game
+state, files, Discord and authorization, and exposes only the browser SDK
+operations the page needs. The page uses Quasar's own theme tokens, so it follows
+the palette the administrator sets in Quasar instead of shipping a theme of its own.
 
 ## Compatibility
 

@@ -1,12 +1,16 @@
 #nullable enable
 using System.Globalization;
 using System.Text.Json;
-using Discord;
 using EssentialsQuasar.Services;
 using EssentialsQuasar.Ui;
 using Microsoft.Extensions.Logging;
 using Quasar.Plugin.Abstractions.Companion;
 using Quasar.Plugin.Abstractions.Discord;
+using SimpleDiscordNet;
+using SimpleDiscordNet.Commands;
+using SimpleDiscordNet.Entities;
+using SimpleDiscordNet.Models;
+using SimpleDiscordNet.Primitives;
 
 namespace EssentialsQuasar.Discord;
 
@@ -44,85 +48,65 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
         this.log = log;
     }
 
-    public ApplicationCommandProperties BuildCommand()
-    {
-        SlashCommandBuilder builder = new SlashCommandBuilder()
-            .WithName(EssentialsIdentity.DiscordCommandName)
-            .WithDescription($"{EssentialsIdentity.DisplayName} server administration.")
-            .AddOption(
+    public ApplicationCommandDefinition BuildCommand() =>
+        CommandBuilder
+            .Slash(
+                EssentialsIdentity.DiscordCommandName,
+                $"{EssentialsIdentity.DisplayName} server administration."
+            )
+            .AddString(
                 "action",
-                ApplicationCommandOptionType.String,
                 "What to do.",
-                isRequired: true,
+                required: true,
                 choices: Actions
-                    .Select(action => new ApplicationCommandOptionChoiceProperties
-                    {
-                        Name = action,
-                        Value = action,
-                    })
+                    .Select(action => (Name: action, Value: action))
                     .ToArray()
             )
-            .AddOption(
+            .AddString(
                 "server",
-                ApplicationCommandOptionType.String,
                 "Connected server.",
-                isRequired: true,
-                isAutocomplete: true
+                required: true,
+                autocomplete: true
             )
-            .AddOption(
+            .AddString(
                 "player",
-                ApplicationCommandOptionType.String,
                 "Player name or Steam ID, for the homes actions.",
-                isRequired: false,
-                isAutocomplete: true
+                autocomplete: true
             )
-            .AddOption(
-                "home",
-                ApplicationCommandOptionType.String,
-                "Home name, for homes-delete.",
-                isRequired: false
-            )
-            .AddOption(
-                "command",
-                ApplicationCommandOptionType.String,
-                "Server command to run, for run. Include the leading !.",
-                isRequired: false
-            );
+            .AddString("home", "Home name, for homes-delete.")
+            .AddString("command", "Server command to run, for run. Include the leading !.")
+            .Build();
 
-        return builder.Build();
-    }
-
-    public async Task HandleAutocompleteAsync(
-        IAutocompleteInteraction interaction,
+    public async Task<IEnumerable<CommandChoice>> AutocompleteAsync(
+        InteractionContext interaction,
         CancellationToken cancellationToken
     )
     {
-        string focused = interaction.Data.Current.Name;
-        string text = interaction.Data.Current.Value?.ToString() ?? "";
+        InteractionOption? focusedOption = interaction.Command?.Options.FirstOrDefault(option =>
+            option.Focused == true
+        );
+        string focused = focusedOption?.Name ?? "";
+        string text = focusedOption?.String ?? "";
+
         if (focused == "server")
         {
-            AutocompleteResult[] choices = companion
+            return companion
                 .GetServers()
                 .Where(server =>
                     text.Length == 0
                     || server.DisplayName.Contains(text, StringComparison.OrdinalIgnoreCase)
                 )
                 .Take(25)
-                .Select(server => new AutocompleteResult(server.DisplayName, server.ServerId))
+                .Select(server =>
+                    CommandChoice.Create(server.DisplayName, server.ServerId)
+                )
                 .ToArray();
-            await interaction.RespondAsync(choices);
-            return;
         }
 
         if (focused != "player")
-        {
-            await interaction.RespondAsync(Array.Empty<AutocompleteResult>());
-            return;
-        }
+            return Array.Empty<CommandChoice>();
 
-        string server = interaction.Data.Options
-            .FirstOrDefault(option => option.Name == "server")
-            ?.Value?.ToString() ?? "";
+        string server = interaction.GetOption("server") ?? "";
         List<QuasarCompanionServer> connected = companion.GetServers().ToList();
         QuasarCompanionServer? target = connected.FirstOrDefault(candidate =>
             string.Equals(candidate.ServerId, server, StringComparison.OrdinalIgnoreCase)
@@ -130,18 +114,15 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
         );
         if (
             target is null
-            || interaction.User is not IGuildUser user
+            || interaction.Member is not { } member
             || !await AllowedAsync(
-                user,
+                member,
                 target.ServerId,
                 "admin homes list",
                 cancellationToken
             )
         )
-        {
-            await interaction.RespondAsync(Array.Empty<AutocompleteResult>());
-            return;
-        }
+            return Array.Empty<CommandChoice>();
 
         try
         {
@@ -156,12 +137,9 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
                 || !response.TryGetProperty("players", out JsonElement players)
                 || players.ValueKind != JsonValueKind.Array
             )
-            {
-                await interaction.RespondAsync(Array.Empty<AutocompleteResult>());
-                return;
-            }
+                return Array.Empty<CommandChoice>();
 
-            AutocompleteResult[] choices = players
+            return players
                 .EnumerateArray()
                 .Select(player =>
                 {
@@ -183,7 +161,7 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
                 )
                 .Take(25)
                 .Select(player =>
-                    new AutocompleteResult(
+                    CommandChoice.Create(
                         player.SteamId.Length == 0
                             ? player.Name
                             : player.Name + " (" + player.SteamId + ")",
@@ -191,21 +169,20 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
                     )
                 )
                 .ToArray();
-            await interaction.RespondAsync(choices);
         }
         catch (Exception e)
         {
             log.LogDebug(e, "Essentials player autocomplete failed");
-            await interaction.RespondAsync(Array.Empty<AutocompleteResult>());
+            return Array.Empty<CommandChoice>();
         }
     }
 
     public async Task HandleAsync(
-        IApplicationCommandInteraction interaction,
+        InteractionContext interaction,
         CancellationToken cancellationToken
     )
     {
-        if (interaction.User is not IGuildUser user)
+        if (interaction.Member is not { } user)
         {
             await interaction.RespondAsync(
                 $"Use /{EssentialsIdentity.DiscordCommandName} inside the configured Discord guild.",
@@ -432,28 +409,28 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
 
                     string id = EssentialsInteractionButtons.Pend(
                         target.ServerId,
-                        user.Id,
+                        user.User.Id,
                         player,
                         home
                     );
-                    MessageComponent components = new ComponentBuilder()
-                        .WithButton(
-                            "Delete",
-                            $"{EssentialsIdentity.DiscordCommandName}:confirm:{id}",
-                            ButtonStyle.Danger
+                    MessageBuilder components = new MessageBuilder()
+                        .WithContent(
+                            $"Delete home '{home}' of {player} on {target.DisplayName}?"
                         )
-                        .WithButton(
-                            "Cancel",
-                            $"{EssentialsIdentity.DiscordCommandName}:cancel:{id}",
-                            ButtonStyle.Secondary
-                        )
-                        .Build();
+                        .WithButtons(
+                            new Button(
+                                "Delete",
+                                $"{EssentialsIdentity.DiscordCommandName}:confirm:{id}",
+                                4
+                            ),
+                            new Button(
+                                "Cancel",
+                                $"{EssentialsIdentity.DiscordCommandName}:cancel:{id}",
+                                2
+                            )
+                        );
 
-                    await interaction.FollowupAsync(
-                        $"Delete home '{home}' of {player} on {target.DisplayName}?",
-                        components: components,
-                        ephemeral: true
-                    );
+                    await interaction.FollowupAsync(components, ephemeral: true);
                     return;
                 }
 
@@ -604,7 +581,7 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
     private const string Denied = "You do not have permission to use that command.";
 
     private async Task<bool> AllowedAsync(
-        IGuildUser user,
+        DiscordMember member,
         string serverId,
         string command,
         CancellationToken token
@@ -613,10 +590,12 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
         // Discord administrators are trusted, as they are for every other Quasar
         // action. Everyone else needs an explicit matching role rule that allows
         // the command; with permissions off the server reports no match.
-        if (user.GuildPermissions.Administrator)
+        if (member.HasPermission(PermissionFlags.Administrator))
             return true;
 
-        string[] roles = user.RoleIds.Select(role => role.ToString()).ToArray();
+        string[] roles = member.Roles
+            .Select(role => role.ToString(CultureInfo.InvariantCulture))
+            .ToArray();
         JsonElement response = await companion.SendToAsync(
             serverId,
             "permissions.check-discord",
@@ -637,19 +616,17 @@ public sealed class EssentialsDiscordCommand : IQuasarDiscordCommand
         return allowed && matched;
     }
 
-    private static Dictionary<string, string> ReadOptions(
-        IApplicationCommandInteraction interaction
-    )
-    {
-        Dictionary<string, string> options = new Dictionary<string, string>(
-            StringComparer.OrdinalIgnoreCase
-        );
-        foreach (var option in interaction.Data.Options)
-            options[option.Name] = option.Value?.ToString() ?? "";
-        return options;
-    }
+    private static Dictionary<string, string> ReadOptions(InteractionContext interaction) =>
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["action"] = interaction.GetOption("action") ?? "",
+            ["server"] = interaction.GetOption("server") ?? "",
+            ["player"] = interaction.GetOption("player") ?? "",
+            ["home"] = interaction.GetOption("home") ?? "",
+            ["command"] = interaction.GetOption("command") ?? "",
+        };
 
-    private static Task FollowupAsync(IApplicationCommandInteraction interaction, string text) =>
+    private static Task FollowupAsync(InteractionContext interaction, string text) =>
         interaction.FollowupAsync(Truncate(text, 2000), ephemeral: true);
 
     private static string Truncate(string text, int maximum)

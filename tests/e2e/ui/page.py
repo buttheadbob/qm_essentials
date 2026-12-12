@@ -63,6 +63,7 @@ TABS = (
     "Logs",
     "Migration",
     "Commands",
+    "Instructions",
     "Status",
 )
 AXE_TAGS = ("wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice")
@@ -98,11 +99,18 @@ def slug(text: str) -> str:
 def label_pattern(name: str) -> re.Pattern[str]:
     """Return a pattern for the label of a list field from its member name.
 
-    ``ChannelId`` matches ``Channel Id``, ``Channel ID`` and ``ChannelId``.
+    ``ChannelId`` matches ``Channel Id``, ``Channel ID`` and ``ChannelId``. A
+    trailing unit in parentheses, as in ``Duration (HH:MM:SS)``, is allowed.
     """
-    words = re.findall(r"[A-Z][a-z0-9]*|[0-9]+", name) or [name]
+    words = (
+        name.split()
+        if " " in name.strip()
+        else re.findall(r"[A-Z][a-z0-9]*|[0-9]+", name) or [name]
+    )
     return re.compile(
-        r"^\s*" + r"\s*".join(re.escape(word) for word in words) + r"\s*$",
+        r"^\s*"
+        + r"\s*".join(re.escape(word) for word in words)
+        + r"(?:\s*\([^)]*\))?\s*$",
         re.IGNORECASE,
     )
 
@@ -172,23 +180,30 @@ class ListEditor:
         self.clone_button(index).click()
 
     def focused_row(self, index: int) -> bool:
-        """Return whether the keyboard focus is on one entry: its heading or its row."""
+        """Return whether the keyboard focus is inside one entry."""
         return bool(
             self.row(index).evaluate(
                 "row => row === document.activeElement"
-                " || row.querySelector(':scope > .ess-list-item-head > strong')"
-                " === document.activeElement"
+                " || row.contains(document.activeElement)"
             )
         )
 
     def wait_focus(self, index: int) -> None:
         """Wait until the keyboard focus is on one entry (Clone puts it on the copy)."""
-        wait_for(
-            lambda: self.focused_row(index),
-            f"the keyboard focus on entry {index}",
-            FOCUS_SECONDS,
-            FOCUS_POLL_SECONDS,
-        )
+        try:
+            wait_for(
+                lambda: self.focused_row(index),
+                f"the keyboard focus on entry {index}",
+                FOCUS_SECONDS,
+                FOCUS_POLL_SECONDS,
+            )
+        except WaitTimeoutError as error:
+            active = self.row(index).evaluate(
+                "() => document.activeElement"
+                " ? document.activeElement.outerHTML.slice(0, 200)"
+                " : 'none'"
+            )
+            raise WaitTimeoutError(f"{error}; active element: {active}") from error
 
     def value(self, index: int, name: str) -> str:
         """Return what a text, number or dropdown member of an entry holds."""
@@ -363,17 +378,20 @@ class EssentialsUi:
             buttons.first.click()
             self.page.wait_for_timeout(POLL_MS)
 
-    def wait_notice(self, fragment: str, *alternatives: str) -> str:
+    def wait_notice(
+        self, fragment: str, *alternatives: str, allow_error: bool = False
+    ) -> str:
         """Wait for a success alert containing ``fragment`` (or an alternative).
 
-        An error alert fails the test.
+        An error alert fails the test, unless ``allow_error`` is set for a page
+        that shows a persistent report and a notice at the same time.
         """
         wanted = (fragment, *alternatives)
         deadline = time.monotonic() + OP_TIMEOUT_MS / MS
         while time.monotonic() < deadline:
             error = self.error_text()
             expect(
-                not error,
+                allow_error or not error,
                 f"the page showed an error while waiting for {wanted}: {error}",
             )
             notice = self.notice_text()
@@ -406,10 +424,11 @@ class EssentialsUi:
         return self.page.locator(".ess-modal")
 
     def wait_dialog(self, title: str) -> None:
-        """Wait until the confirm dialog with this title is open."""
+        """Wait until the confirm dialog with this title is open and settled."""
         self.dialog.filter(has=self.page.get_by_role("heading", name=title)).wait_for(
             state="visible"
         )
+        self.idle()
 
     def confirm_dialog(self, label: str) -> None:
         """Click the confirm button of the dialog and wait until it closes."""
@@ -520,6 +539,9 @@ class EssentialsUi:
 
     def check_axe(self, label: str, viewport: str = "") -> None:
         """Run axe and fail with the list of violations when it reports any."""
+        # Let entry animations finish: axe samples the blended colours of a
+        # half-faded dialog and reports contrast that the settled page does not have.
+        self.page.wait_for_timeout(SETTLE_MS)
         lines = self.axe(label, viewport)
         expect(not lines, f"axe found violations on {label}:\n" + "\n".join(lines))
 

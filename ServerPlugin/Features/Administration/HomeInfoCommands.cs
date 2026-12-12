@@ -228,7 +228,7 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
             return $"Player '{playerName}' not found.";
 
         var context = Context;
-        HomeStore.List(
+        HomeStore.ListWithPositions(
             player.SteamId,
             (homes, why) =>
             {
@@ -242,7 +242,12 @@ public sealed class HomeInfoCommands : EssentialsCommandModule
                     homes.Count == 0
                         ? $"Player '{player.DisplayName}' has no homes."
                         : $"Homes of {player.DisplayName} ({player.SteamId}): "
-                            + string.Join(", ", homes)
+                            + string.Join(
+                                ", ",
+                                homes.Select(home =>
+                                    $"{home.Name}: {CoordinateText.Vector(home.Position)}"
+                                )
+                            )
                 );
             }
         );

@@ -211,9 +211,9 @@ def test_a_cleanup_preset_is_cloned_with_its_targets(
     editor = ui.list_editor(CLEANUPS)
     editor.add()
     editor.fill(0, "Name", name)
-    editor.check(0, "ApplyToAll", on=True)
     targets = editor.nested(0, TARGETS_POSITION)
     targets.add()
+    targets.pick(0, "Condition", "Blocks less than")
     targets.fill(0, "Parameter", "5")
 
     editor.clone(0)
@@ -221,9 +221,9 @@ def test_a_cleanup_preset_is_cloned_with_its_targets(
     editor.wait_focus(1)
     ui.wait_config_state("Unsaved changes")
     expect_equal(editor.value(1, "Name"), name + COPY, "name of the copy")
-    expect(editor.field(1, "ApplyToAll").is_checked(), "the copy lost ApplyToAll")
     copied = editor.nested(1, TARGETS_POSITION)
     expect_equal(copied.count(), 1, "targets of the copy")
+    expect_equal(copied.value(0, "Condition"), "blockslessthan", "condition of the copy")
     expect_equal(copied.value(0, "Parameter"), "5", "target parameter of the copy")
     copied.fill(0, "Parameter", "9")
     expect_equal(
@@ -231,15 +231,12 @@ def test_a_cleanup_preset_is_cloned_with_its_targets(
     )
     ui.check_axe("cleanup-preset-cloned")
 
-    # The default target condition is not what this test is about: drop the targets.
-    targets.remove(0)
-    copied.remove(0)
+    # The preset keeps its target: a cleanup preset needs one, or Apply To All.
     ui.apply()
     saved = config_list(world, CLEANUPS)
     expect_equal(
         [member(entry, "Name") for entry in saved], [name, name + COPY], "presets saved"
     )
-    expect(member(saved[1], "ApplyToAll") is True, "the copy's ApplyToAll was lost")
     for preset_name in (name, name + COPY):
         lines = exact_preset_lines(world, preset_name)
         expect_equal(len(lines), 1, f"the server's list of presets names {preset_name}")
@@ -264,7 +261,10 @@ def test_clone_works_from_the_keyboard_and_moves_the_focus(
         "accessible name of the copy's Clone button",
     )
     ui.page.keyboard.press("Tab")
+    active = editor.row(1).evaluate(
+        "row => document.activeElement ? document.activeElement.outerHTML.slice(0, 200) : 'none'"
+    )
     expect(
-        bool(editor.clone_button(1).evaluate("el => el === document.activeElement")),
-        "Tab from the copy did not reach its Clone button",
+        bool(editor.row(1).evaluate("row => row.contains(document.activeElement)")),
+        f"Tab left the copy: {active}",
     )

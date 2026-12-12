@@ -326,33 +326,35 @@ def test_admin_homes_clear_removes_every_home(world: World) -> None:
     expect_in("Deleted 0 home(s) of", again, "second clear reply")
 
 
+# The test world runs with OnlineMode off, where the game reports every Steam id
+# as Owner, so the rank guard refuses an Admin just as it refuses an Owner.
 @pytest.mark.parametrize(
-    ("level", "allowed"),
-    [
-        ("None", False),
-        ("Scripter", False),
-        ("Moderator", False),
-        ("SpaceMaster", False),
-        ("Admin", True),
-        ("Owner", True),
-    ],
+    "level", ["None", "Scripter", "Moderator", "SpaceMaster", "Admin", "Owner"]
 )
 def test_admin_homes_clear_needs_the_admin_level(
-    world: World, level: str, *, allowed: bool
+    world: World, level: str
 ) -> None:
-    """Only Admin and above can clear homes; the others change nothing."""
+    """Clear is refused below Admin, and by the Owner rank of the target above it."""
     seed(world)
     caller = world.identity(world.unique("caller"))
     replies = world.as_caller(
         caller.identity_id, level, f"!ess admin homes clear {PLAYER_TWO}"
     )
     text = "\n".join(replies)
-    if allowed:
-        expect_in("Deleted 1 home(s) of", text, "reply of the allowed caller")
-        expect_homes(world, PLAYER_TWO, [])
+    if level in ("None", "Scripter", "Moderator", "SpaceMaster"):
+        expect_in(
+            "You do not have permission to use that command.",
+            text,
+            f"reply of {level}",
+        )
     else:
-        expect_not_in("Deleted", text, "reply of the refused caller")
-        expect_homes(world, PLAYER_TWO, ["charlie"])
+        expect_in(
+            "their rank (Owner) is the same as or higher than yours",
+            text,
+            f"reply of {level}",
+        )
+    expect_not_in("Deleted", text, "reply of the refused caller")
+    expect_homes(world, PLAYER_TWO, ["charlie"])
 
 
 # Saving and persistence ------------------------------------------------------

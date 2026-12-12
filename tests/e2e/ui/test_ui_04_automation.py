@@ -80,7 +80,7 @@ def test_add_edit_and_remove_an_auto_command(ui: EssentialsUi, world: World) -> 
     expect_equal(editor.count(), 1, "auto commands after Add")
     editor.fill(0, "Name", name)
     editor.pick(0, "Trigger", "Timed (every interval)")
-    editor.fill(0, "Interval", INTERVAL)
+    editor.fill(0, "Repeat every", INTERVAL)
     steps = editor.nested(0)
     steps.add()
     expect_equal(steps.count(), 1, "steps after Add")
@@ -177,7 +177,7 @@ def test_an_auto_command_is_cloned_disabled_with_its_steps(
     editor.add()
     editor.fill(0, "Name", name)
     editor.pick(0, "Trigger", "Timed (every interval)")
-    editor.fill(0, "Interval", INTERVAL)
+    editor.fill(0, "Repeat every", INTERVAL)
     steps = editor.nested(0)
     steps.add()
     steps.pick(0, "Action", "Announce (chat to all)")
@@ -229,18 +229,24 @@ def test_cloning_a_sim_speed_command_keeps_its_settings_and_its_trigger(
     editor.add()
     editor.fill(0, "Name", name)
     editor.pick(0, "Trigger", "Simulation speed")
-    editor.pick(0, "Compare", "Less than")
-    editor.fill(0, "TriggerRatio", "0.5")
-    editor.fill(0, "TriggerCount", "30")
+    editor.pick(0, "Run when sim speed is", "Less than")
+    editor.fill(0, "Threshold ratio", "0.5")
+    editor.fill(0, "Duration", "30")
+    ui.apply()
+    ui.wait_config_state("In sync")
 
     editor.clone(0)
     editor.wait_focus(1)
     expect_equal(editor.value(1, "Trigger"), "SimSpeed", "trigger of the copy")
     expect_equal(
-        editor.value(1, "Compare"), editor.value(0, "Compare"), "compare of the copy"
+        editor.value(1, "Run when sim speed is"), editor.value(0, "Run when sim speed is"), "compare of the copy"
     )
-    expect_equal(editor.value(1, "TriggerRatio"), "0.5", "ratio of the copy")
-    expect_equal(editor.value(1, "TriggerCount"), "30", "seconds of the copy")
+    expect_equal(editor.value(1, "Threshold ratio"), "0.5", "ratio of the copy")
+    expect_equal(
+        editor.value(1, "Duration"),
+        "30",
+        f"seconds of the copy ({editor.row(1).inner_text()!r})",
+    )
 
     editor.clone(0)
     names = [editor.value(index, "Name") for index in range(editor.count())]
@@ -285,6 +291,7 @@ def test_the_automation_filter_narrows_the_table(
     for index, name in enumerate((first, second)):
         editor.add()
         editor.fill(index, "Name", name)
+        editor.pick(index, "Trigger", "Simulation speed")
     ui.apply()
     expect_equal(
         sorted(snapshot_names(world)), sorted([first, second]), "automation.read"

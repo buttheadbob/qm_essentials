@@ -19,7 +19,7 @@
 # you run tests/docker/run.ps1 or run.sh, or with docker compose build):
 #
 #   QUASAR_VERSION    tag of ghcr.io/cometworks/quasar, default latest. Essentials
-#                     needs the version in quasar-plugin.json (">=1.7.0"); the
+#                     needs the version in quasar-plugin.json (">=1.8.15"); the
 #                     build stops with a message when the image is older.
 #   MAGNETAR_VERSION  tag of ghcr.io/cometworks/magnetar, default latest. That
 #                     image is only a source for /opt/magnetar (the install

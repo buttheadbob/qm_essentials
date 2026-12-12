@@ -97,7 +97,7 @@ def test_migration_finds_nothing_and_refuses_a_missing_file(
 
     ui.dismiss_alerts()
     button(ui.page, "Copy path").click()
-    ui.wait_notice("Copied config path.")
+    ui.wait_notice("Copied config path.", allow_error=True)
     expect_equal(
         ui.page.evaluate(CLIPBOARD), MISSING_CONFIG, "clipboard after Copy path"
     )

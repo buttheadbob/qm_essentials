@@ -5,18 +5,22 @@
 .ess-app {
     --ess-radius: 20px;
     --ess-radius-sm: 12px;
-    --ess-border: color-mix(in srgb, var(--quasar-palette-text-primary, #e2e8f0) 13%, transparent);
-    --ess-border-strong: color-mix(in srgb, var(--quasar-palette-text-primary, #e2e8f0) 24%, transparent);
-    --ess-surface: color-mix(in srgb, var(--quasar-palette-background, #0b1020) 92%, var(--quasar-palette-text-primary, #e5e7eb) 8%);
-    --ess-surface-raised: color-mix(in srgb, var(--quasar-palette-background, #0b1020) 84%, var(--quasar-palette-text-primary, #e5e7eb) 16%);
-    --ess-surface-soft: color-mix(in srgb, var(--quasar-palette-background, #0b1020) 96%, var(--quasar-palette-text-primary, #e5e7eb) 4%);
-    --ess-text: var(--quasar-palette-text-primary, #e5e7eb);
-    --ess-muted: var(--quasar-palette-text-secondary, #9ca3af);
-    --ess-primary: var(--quasar-palette-primary, #6ea8fe);
-    --ess-primary-contrast: var(--quasar-palette-primary-contrast-text, #ffffff);
-    --ess-success: var(--quasar-palette-success, #34d399);
-    --ess-warning: var(--quasar-palette-warning, #fbbf24);
-    --ess-error: var(--quasar-palette-error, #f87171);
+    /* Everything visual follows the Quasar theme: the palette tokens below are
+       the host's own, so a theme the admin picks in Quasar applies here too.
+       Do not mix or tint them locally; a plugin-local tint breaks the
+       contrast ratios the theme was chosen for. */
+    --ess-border: var(--quasar-palette-lines-default);
+    --ess-border-strong: var(--quasar-palette-lines-inputs);
+    --ess-surface: var(--quasar-palette-background);
+    --ess-surface-raised: var(--quasar-palette-background);
+    --ess-surface-soft: var(--quasar-palette-background);
+    --ess-text: var(--quasar-palette-text-primary);
+    --ess-muted: var(--quasar-palette-text-primary);
+    --ess-primary: var(--quasar-palette-primary);
+    --ess-primary-contrast: var(--quasar-palette-primary-contrast-text);
+    --ess-success: var(--quasar-palette-success);
+    --ess-warning: var(--quasar-palette-warning);
+    --ess-error: var(--quasar-palette-error);
     --ess-shadow: 0 24px 60px -32px rgba(0, 0, 0, .55), 0 8px 22px -14px rgba(0, 0, 0, .4);
     --ess-shadow-soft: 0 12px 30px -24px rgba(0, 0, 0, .5);
     position: relative;
@@ -208,13 +212,17 @@
 }
 
 .ess-btn-danger {
-    border-color: color-mix(in srgb, var(--ess-error) 45%, transparent);
-    color: var(--ess-error);
-    background: color-mix(in srgb, var(--ess-error) 8%, var(--ess-surface-raised));
+    border-color: var(--quasar-palette-error);
+    color: var(--quasar-palette-text-primary);
+    background: transparent;
 }
 
 .ess-btn-danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ess-error) 14%, var(--ess-surface-raised));
+    background: color-mix(
+        in srgb,
+        var(--quasar-palette-error) 12%,
+        var(--quasar-palette-background)
+    );
 }
 
 .ess-btn-sm {
@@ -655,15 +663,15 @@
 }
 
 .ess-state-ok {
-    border-color: color-mix(in srgb, var(--ess-success) 28%, transparent);
-    color: var(--ess-success);
-    background: color-mix(in srgb, var(--ess-success) 8%, transparent);
+    border-color: transparent;
+    color: var(--quasar-palette-success-contrast-text);
+    background: var(--quasar-palette-success);
 }
 
 .ess-state-warn {
-    border-color: color-mix(in srgb, var(--ess-warning) 28%, transparent);
-    color: var(--ess-warning);
-    background: color-mix(in srgb, var(--ess-warning) 8%, transparent);
+    border-color: transparent;
+    color: var(--quasar-palette-warning-contrast-text);
+    background: var(--quasar-palette-warning);
 }
 
 .ess-actions {
@@ -889,6 +897,7 @@
 .ess-config-nav button {
     display: flex;
     width: 100%;
+    min-height: 24px;
     justify-content: flex-start;
     align-items: center;
     overflow: hidden;
@@ -933,8 +942,8 @@
     padding: .55rem .7rem;
     border: 1px solid var(--ess-border);
     border-radius: 10px;
-    color: var(--ess-muted);
-    background: color-mix(in srgb, var(--ess-primary) 7%, transparent);
+    color: var(--quasar-palette-text-primary);
+    background: var(--quasar-palette-background-gray);
     font-size: .72rem;
     line-height: 1.4;
 }
@@ -1478,8 +1487,9 @@
 }
 
 .ess-segment.is-active {
-    color: var(--ess-primary-contrast);
-    background: var(--ess-primary);
+    color: var(--quasar-palette-text-primary);
+    background: var(--quasar-palette-background);
+    box-shadow: inset 0 0 0 1px var(--quasar-palette-primary);
 }
 
 .ess-segment:disabled {

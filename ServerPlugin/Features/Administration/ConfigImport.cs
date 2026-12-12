@@ -1574,7 +1574,12 @@ public static class ConfigValidator
             )
                 problems.Add($"Auto command '{name}': the id is used more than once.");
 
-            if (command.Steps == null || command.Steps.Count == 0)
+            // A sim speed event is a heuristic of its own tab; its action is the
+            // automation entry's steps, which may be added there at any time.
+            if (
+                (command.Steps == null || command.Steps.Count == 0)
+                && command.Trigger != AutoTrigger.SimSpeed
+            )
                 problems.Add($"Auto command '{name}': it has no steps.");
 
             if (command.Trigger == AutoTrigger.Vote && !TriggerMath.IsRatio(command.TriggerRatio))
