@@ -92,9 +92,11 @@ Quasar and Magnetar**, whatever you have installed locally:
   (`/opt/magnetar/Libraries/MagnetarInterim`), so Magnetar's source is not needed; Magnetar compiles
   the Essentials and helper sources itself when the server starts;
 - the Quasar version that the plugin's manifest asks for (`quasar-plugin.json`: `quasarVersion`,
-  `>=1.8.15`) is checked against the image's version (read from `Quasar.deps.json`) during the build,
-  and the build stops with `the Quasar image is X but Essentials needs Quasar >= Y` when it is older.
-  A source version that differs from the image's only produces a warning;
+  `>=1.8.15`) is checked against the image's version when the image ships
+  `/opt/quasar/Quasar.deps.json`. The build stops with `the Quasar image is X but Essentials
+  needs Quasar >= Y` when the image is older; when the file is missing, the build prints a warning
+  and skips the check (the current 1.8.15 image does). A source version that differs from the
+  image's only produces a warning;
 - the code under test is **your working copy**: the Essentials sources (`ServerPlugin`, `Shared`,
   `QuasarPlugin`, `Contracts`) and the helper are copied into the image from the checkout. Only the
   dependencies are fetched fresh.
