@@ -5,7 +5,7 @@ using Microsoft.JSInterop;
 namespace EssentialsQuasar.Browser;
 
 /// <summary>
-/// Calls the worker adapter's browser SDK operations. Quasar 1.7 exposes
+/// Calls the worker adapter's browser SDK operations. Quasar 1.8 exposes
 /// quasarSdk.request; the worker authorizes and audits every call.
 /// </summary>
 public static class SdkClient

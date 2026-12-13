@@ -9,9 +9,8 @@ binds them, so a refused command never runs."""
 
 from __future__ import annotations
 
-import pytest
-
 import commands
+import pytest
 from session import NO_PERMISSION
 
 ALL = commands.all_commands()

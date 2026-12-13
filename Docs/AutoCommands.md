@@ -44,7 +44,7 @@ until you click **Apply changes**.
   `TriggerCount`, `HysteresisEnabled` and `HysteresisRatio` are copied unchanged; pick a
   trigger again to turn the copy on.
 - A **`SimSpeed` command is the exception**: its copy keeps the `SimSpeed` trigger, so a clone
-  made on the [Sim Speed tab](#sim-speed-tab) stays on that tab. The copy has the same
+  made on the [Sim speed sub tab](#sim-speed-sub-tab) stays on that tab. The copy has the same
   threshold, duration, cooldown, hysteresis settings and steps as the original and runs as
   soon as it is applied, so change its settings or its trigger if the two are not meant to
   fire together.
@@ -99,8 +99,8 @@ Notes:
   runs as soon as it has some; a `Scheduled` one does so the same day when its time has
   passed, and otherwise waits for its next time.
 - A `SimSpeed` event may be saved without steps so its heuristic can be configured first.
-  It does not run until steps are added on its card in the **Auto Commands** list on the
-  **Config** tab; that card marks it **Will not run: it has no steps.**
+  It does not run until steps are added on its card in **Auto Commands › Commands** or
+  **Auto Commands › Sim speed**; the card marks it **Will not run: it has no steps.**
 - Triggers are evaluated about once per second; running sequences advance every
   frame.
 
@@ -132,7 +132,7 @@ A `SimSpeed` event runs only after the condition has held for the whole `Trigger
 - While a run of the command is going, the hold timer is kept at zero and starts again after the
   run.
 - Cancelling a run does not end the cooldown.
-- A new event on the Sim Speed tab starts with a hold of 5 seconds and a cooldown of `00:00:30`.
+- A new event on the Sim speed sub tab starts with a hold of 5 seconds and a cooldown of `00:00:30`.
   Saved events keep their values; one with a blank `Interval` keeps the one minute cooldown.
 
 ### Sim speed hysteresis
@@ -169,38 +169,38 @@ Example: `Compare = LessThan`, `TriggerRatio = 0.4`, `HysteresisRatio = 0.7`. Th
 sim speed has stayed below 40% for `TriggerCount` seconds. It cannot run again until sim speed has
 risen above 70%, however much it bounces between 30% and 50% meanwhile.
 
-### Sim Speed tab
+### Sim speed sub tab
 
-The Quasar page has a **Sim Speed** tab, between **Config** and **Automation**, for the auto
-commands whose trigger is `SimSpeed`. It is a filtered view of the same auto command list, not a
-second list: an event added on the tab appears in the **Auto Commands** list on the **Config**
-tab with the `SimSpeed` trigger, and changing the trigger of an auto command there moves it into
-or out of the Sim Speed tab. The edits stay in the editor until you click **Apply changes**, on
-either tab. **Add**, **Clone** and the trash button work as in the other lists, with one card per
-event; a clone keeps the `SimSpeed` trigger (see [Cloning](#cloning-an-auto-command)).
+**Auto Commands › Sim speed** in the Quasar page lists the auto commands whose trigger is
+`SimSpeed`. It is a filtered view of the same auto command list, not a second list: an event
+added there appears in **Auto Commands › Commands** with the `SimSpeed` trigger, and changing
+the trigger of an auto command there moves it into or out of the Sim speed view. The edits stay
+in the editor until you click **Apply changes**, on either view. **Add**, **Clone** and the
+trash button work as in the other lists, with one card per event; a clone keeps the `SimSpeed`
+trigger (see [Cloning](#cloning-an-auto-command)).
 
-Each event shows these fields:
+Each event shows these fields, in the same master-detail editor as the other auto commands:
 
 | Field | Stored in | Notes |
 |---|---|---|
 | **Name** | `Name` | Required and unique among all auto commands. |
 | **Compare** | `Compare` | Less than or Greater than; sim speed does not accept Equal. |
-| **Threshold Ratio** | `TriggerRatio` | A number from 0 to 1 (0.7 = 70%). |
-| **Duration (HH:MM:SS)** | `TriggerCount` | How long the condition must hold before the event runs, typed as `HH:MM:SS` and stored as whole seconds (`00:01:30` is 90). `00:00:00` is allowed. |
+| **Threshold ratio (0 to 1)** | `TriggerRatio` | A number from 0 to 1 (0.7 = 70%). |
+| **Duration (seconds)** | `TriggerCount` | How long the condition must hold before the event runs, in whole seconds (5 by default; 0 is allowed). |
 | **Cooldown (HH:MM:SS)** | `Interval` | The wait before the event can run again, `HH:MM:SS` (hours 00 to 23) or `D:HH:MM:SS`, at least `00:00:01`. `HH:MM:SS` is stored as typed; `D:HH:MM:SS` is stored as `D.HH:MM:SS`. |
 | **Enable Hysteresis** | `HysteresisEnabled` | Off by default; see [Sim speed hysteresis](#sim-speed-hysteresis). |
-| **Recovery Ratio** | `HysteresisRatio` | A number from 0 to 1. Disabled until **Enable Hysteresis** is ticked; ticking it writes 0.7 when no ratio is set. |
+| **Recovery Ratio** | `HysteresisRatio` | A number from 0 to 1 (0.7 by default). |
+| **Steps** | `Steps` | The event's steps, the same list the Commands view shows. |
 
-A new event is Less than 0.7 for `00:00:05`, with a cooldown of `00:00:30`, no hysteresis,
-a recovery ratio of 0.7 and no steps. This tab edits only the heuristic - the trigger fields
-above. The event's **Steps** are added on its card in the **Auto Commands** list on the
-**Config** tab, because both tabs edit the same list. Saving an event without steps is
-allowed, but it does not run until it has them, and the Config tab marks it **Will not run:
-it has no steps.**
+A new event is Less than 0.7 for 5 seconds, with a cooldown of `00:00:30`, no hysteresis,
+a recovery ratio of 0.7 and no steps. The view shows the heuristic and the steps of the same
+entry; the shared editor also shows the trigger and the advanced `Id`, and each event can be
+saved without steps.
 
-A value that is not valid (a ratio outside 0 to 1, a duration or cooldown that is not a time, an
-empty or repeated name) shows a message under its field. The text is kept in the field so it can
-be corrected, but it is not stored: the last valid value is what **Apply changes** sends.
+A value the server refuses (a ratio outside 0 to 1, a cooldown that is not a time, an empty
+or repeated name) stays in the editor and the row shows a warning with the reason. A cooldown
+that cannot be read is also marked at the field. **Apply changes** is then refused with the
+server's message and the saved config stays as it was; correct the value and apply again.
 
 ## Steps and actions
 
@@ -222,7 +222,7 @@ parameter. `Monospace` uses its native appearance; `Color` does not tint it.
 
 | Action | Effect |
 |---|---|
-| **Command** | Runs the `Command` line as a server `!ess …` command (see the caveat below). |
+| **Command** | Runs the `Command` line as a server chat command: an `!ess …` command, or a command of another plugin or the host (see below). |
 | **Announce** | Sends `Command` to every player's chat, in `Color` if set. |
 | **Notify** | Shows `Command` as a HUD notification to all players for `NotifyDurationMs`, using `NotifyFont`. |
 | **Save** | Saves the world (no restart). |
@@ -232,15 +232,15 @@ parameter. `Monospace` uses its native appearance; `Color` does not tint it.
 | **RunAuto** | Starts another auto command by name (`Command` holds the name). Chains sequences. |
 | **None** | Does nothing — useful for a pure delay or a shell-only step. |
 
-### Command-line steps run only this plugin's commands
+### Command-line steps
 
-The `Command` action dispatches the line through Essentials' own command pipeline
-as the server (full permissions). **Only `!ess …` commands resolve** — the plugin
-cannot inject lines into other plugins or the host. So `!ess admin broadcast Hi` works,
-but a bare `!cleanup` from another plugin does not. Use the structured actions
-(`Announce`, `Notify`, `Save`, `Restart`, …) for the common cases, and the
-[`!ess` admin verbs](Commands.md#admin-commands) for the rest. A
-leading `!` is optional in the `Command` field.
+The `Command` action runs the line as the server (full permissions). An `!ess …`
+line goes through Essentials' own command pipeline. Any other line, such as
+`!PBLimiter requestpbshutdown 300`, is handed to Magnetar, which runs it as a chat
+command of the server, so the plugin that owns it handles it. A line that nothing
+answers is logged as unrecognised. Prefer the structured actions (`Announce`,
+`Notify`, `Save`, `Restart`, …) for the common cases. A leading `!` is optional in
+the `Command` field.
 
 ### Shell scripts
 
@@ -270,8 +270,8 @@ restart or stop, instead of going down instantly.
 
 1. Create an auto command (any name, trigger `Disabled` is fine) whose steps warn
    players and **end with a `Restart` (or `Stop`) action**.
-2. Set **OnRestartSequence** / **OnShutdownSequence** (in the *Restart / Shutdown
-   Sequences* section of the Auto Commands tab) to that command's name.
+2. Set **OnRestartSequence** / **OnShutdownSequence** (under **Auto Commands ›
+   Countdowns**) to that command's name.
 
 Now `!ess admin restart` runs the named countdown, and its final `Restart` step takes
 the server down. `!ess admin stop` works the same way with `OnShutdownSequence`.
@@ -391,10 +391,9 @@ Steps:
 
 The model maps almost one-to-one. The main differences:
 
-- **Command lines must target `!ess …`.** Sequences that called other plugins'
-  commands (`!cleanup`, `!voxels`, and similar) won't resolve. Replace common
-  ones with structured actions (`Announce`, `Notify`, `Save`, `Restart`, `Stop`)
-  or this plugin's `!ess` commands.
+- **Commands of other plugins keep working** (`!PBLimiter …` and similar): Magnetar
+  runs them. Commands that Essentials replaces move to `!ess …` or to the
+  structured actions (`Announce`, `Notify`, `Save`, `Restart`, `Stop`).
 - Command lines use the same `!ess` / `!ess admin` namespace as chat. A
   `RunAuto` step names another auto command, for example `Command = X`.
 - `!say` / `!broadcast` / `!notify` → the `Announce` / `Notify` actions, or
@@ -402,11 +401,11 @@ The model maps almost one-to-one. The main differences:
 - `!restart` / `!stop` → the `Restart` / `Stop` actions, or `!ess admin restart` /
   `!ess admin stop` (configured as the restart/shutdown sequence).
 - Older XML config files do **not** auto-import when their root model differs;
-  re-create the sequences in the Auto Commands tab.
+  re-create the sequences under **Auto Commands › Countdowns**.
 
 ## Limits
 
 - Auto commands act on the **global** chat channel and on all players.
-- Command-line steps reach only this plugin's `!ess` commands.
+- A command-line step of another plugin runs only when that plugin is loaded.
 - A 20-minute "delay" is a real 20-minute wait inside the sequence — keep an eye
   on overlapping schedules.

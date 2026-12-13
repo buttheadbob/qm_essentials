@@ -77,6 +77,44 @@ public sealed class QuasarUiOperationTests
     }
 
     [Fact]
+    public async Task ImportFileSendsTheUploadedBytesToTheServer()
+    {
+        using Fixture fixture = new();
+        fixture.Companion.Responses["import.check"] =
+            """{"success":true,"imported":["Motd = hi"],"skipped":[],"warnings":["w"],"errors":[]}""";
+
+        ImportResultDto result = await fixture.InvokeUploadAsync<ImportResultDto>(
+            EssentialsOperations.ImportFileCheck,
+            new ImportFileUploadRequest { ServerId = "server-1", FileName = "Essentials.cfg" },
+            """{"contentBase64":"PFBsdWdpbkNvbmZpZyAvPg=="}"""
+        );
+
+        Assert.True(result.Success);
+        Assert.Equal(["Motd = hi"], result.Imported);
+        Assert.Equal(["w"], result.Warnings);
+        using JsonDocument sent = JsonDocument.Parse(fixture.Companion.LastRequest);
+        Assert.Equal("PFBsdWdpbkNvbmZpZyAvPg==", sent.RootElement.GetProperty("content").GetString());
+        Assert.Equal("Essentials.cfg", sent.RootElement.GetProperty("fileName").GetString());
+        Assert.False(sent.RootElement.TryGetProperty("path", out _));
+    }
+
+    [Fact]
+    public async Task ImportFileRefusesAnEmptyUpload()
+    {
+        using Fixture fixture = new();
+
+        QuasarOperationException error = await Assert.ThrowsAsync<QuasarOperationException>(() =>
+            fixture.InvokeUploadAsync<ImportResultDto>(
+                EssentialsOperations.ImportFileApply,
+                new ImportFileUploadRequest { ServerId = "server-1", FileName = "Essentials.cfg" },
+                """{"contentBase64":""}"""
+            )
+        );
+
+        Assert.Equal(400, error.StatusCode);
+    }
+
+    [Fact]
     public async Task ProfileSaveAndLoadRoundTrip()
     {
         using Fixture fixture = new();

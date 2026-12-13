@@ -1222,44 +1222,54 @@ public partial class Plugin
         );
     }
 
-    private static string ImportCheckJson(string payloadJson)
+    private static string ImportCheckJson(string payloadJson) => ImportJson(payloadJson, apply: false);
+
+    private static string ImportApplyJson(string payloadJson) => ImportJson(payloadJson, apply: true);
+
+    /// <summary>
+    /// Checks or imports a legacy config: an upload from the admin's computer (base64 'content',
+    /// named by 'fileName'), which is read in memory and never written here; else a 'path' on this
+    /// server; else the main-branch Essentials.cfg found here.
+    /// </summary>
+    private static string ImportJson(string payloadJson, bool apply)
     {
         JObject payload = Parse(payloadJson);
-        string path = payload.Value<string>("path");
-        if (string.IsNullOrWhiteSpace(path))
+        ConfigImporter.ImportReport report;
+        string content = payload.Value<string>("content");
+        if (!string.IsNullOrEmpty(content))
         {
-            List<string> sources = ConfigImporter.FindLegacySources();
-            if (sources.Count != 1)
-                return JsonError("Pass 'path'; several or no legacy configs were found.");
-            path = sources[0];
-        }
-
-        ConfigImporter.ImportReport report = ConfigImporter.Check(path, Instance.Log);
-        return JsonConvert.SerializeObject(
-            new
+            byte[] bytes;
+            try
             {
-                success = !report.HasErrors,
-                imported = report.Imported,
-                skipped = report.Skipped,
-                warnings = report.Warnings,
-                errors = report.Errors,
+                bytes = System.Convert.FromBase64String(content);
             }
-        );
-    }
+            catch (FormatException)
+            {
+                return JsonError("The uploaded file could not be decoded.");
+            }
 
-    private static string ImportApplyJson(string payloadJson)
-    {
-        JObject payload = Parse(payloadJson);
-        string path = payload.Value<string>("path");
-        if (string.IsNullOrWhiteSpace(path))
+            string fileName = payload.Value<string>("fileName");
+            report = apply
+                ? ConfigImporter.Apply(fileName, bytes, Instance.Log)
+                : ConfigImporter.Check(fileName, bytes, Instance.Log);
+        }
+        else
         {
-            List<string> sources = ConfigImporter.FindLegacySources();
-            if (sources.Count != 1)
-                return JsonError("Pass 'path'; several or no legacy configs were found.");
-            path = sources[0];
+            string path = payload.Value<string>("path");
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                List<string> sources = ConfigImporter.FindLegacySources();
+                if (sources.Count == 0)
+                    return JsonError("Upload a file or pass 'path'; no legacy Essentials config was found.");
+                path = sources[0];
+            }
+
+            path = path.Trim().Trim('"');
+            report = apply
+                ? ConfigImporter.Apply(path, Instance.Log, archive: true)
+                : ConfigImporter.Check(path, Instance.Log);
         }
 
-        ConfigImporter.ImportReport report = ConfigImporter.Apply(path, Instance.Log, archive: true);
         return JsonConvert.SerializeObject(
             new
             {

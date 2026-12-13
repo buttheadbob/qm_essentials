@@ -8,9 +8,8 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from session import FRONT, NO_PERMISSION, offset
 
@@ -256,7 +255,7 @@ def vault(game):
 
 
 def test_withdraw_and_deposit(game, vault):
-    g, cargo = vault
+    _g, cargo = vault
     reply = game.b.ess("eco withdraw 1500")
     assert re.fullmatch(r"Added credits to .+ in grid Vault\.", reply), reply
     assert game.balance(B) == 500

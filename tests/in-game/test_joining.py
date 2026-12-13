@@ -8,7 +8,6 @@ import re
 import time
 
 import pytest
-
 import rig
 import session
 from conftest import wait_until
@@ -18,7 +17,7 @@ STRANGER = 76561199500098765
 
 def banned(game) -> list[int]:
     text = game.server.dedicated_cfg.read_text(encoding="utf-8")
-    block = re.search(r"<Banned>(.*?)</Banned>", text, re.S)
+    block = re.search(r"<Banned>(.*?)</Banned>", text, re.DOTALL)
     return (
         [
             int(i)

@@ -64,7 +64,15 @@
             {
                 <div class="ess-list-table">
                     <div class="ess-list-table-head" style="grid-template-columns: @TableColumns">
-                        @foreach (OptionFieldDto field in Option.ItemFields)
+                        @if (CanReorder)
+                        {
+                            <span></span>
+                        }
+                        @if (Numbered)
+                        {
+                            <span>#</span>
+                        }
+                        @foreach (OptionFieldDto field in TableFields)
                         {
                             <span>@TableHeader(field)</span>
                         }
@@ -75,10 +83,21 @@
                         int index = i;
                         JsonObject item = ItemAt(index);
                         IReadOnlyList<string> warnings = Warnings(index);
-                        <div class="ess-list-table-row @(warnings.Count > 0 ? "has-warning" : "")" @key="item" role="group" tabindex="-1"
+                        <div class="ess-list-table-row @(warnings.Count > 0 ? "has-warning" : "") @DropClass(index)" @key="item" role="group" tabindex="-1"
                              aria-label="@("Entry " + Caption(item, index))" @ref="_rowRefs[index]"
-                             style="grid-template-columns: @TableColumns">
-                            @foreach (OptionFieldDto field in Option.ItemFields)
+                             style="grid-template-columns: @TableColumns"
+                             @ondragenter="() => DragOver(index)"
+                             @ondragover:preventDefault="CanReorder" @ondrop="() => DropAsync(index)"
+                             @ondrop:preventDefault="CanReorder" @ondrop:stopPropagation="CanReorder">
+                            @if (CanReorder)
+                            {
+                                @DragHandle(index, Caption(item, index))
+                            }
+                            @if (Numbered)
+                            {
+                                <span class="ess-list-table-number">@(index + 1)</span>
+                            }
+                            @foreach (OptionFieldDto field in TableFields)
                             {
                                 Picker? picker = PickerOf(field);
                                 <div class="ess-list-table-cell">
@@ -156,26 +175,22 @@
                                 </div>
                             }
                             <div class="ess-list-row-actions">
-                                @if (CanReorder)
+                                @if (HasMoreFields)
                                 {
-                                    <button type="button" class="ess-icon-btn ess-list-move-up"
-                                            disabled="@(Disabled || index == 0)"
-                                            title="Move up" aria-label="@MoveLabel(Caption(item, index), true)"
-                                            @onclick="() => MoveAsync(index, -1)">
-                                        <EssentialsIcon Name="arrow-up" Size="16" />
-                                    </button>
-                                    <button type="button" class="ess-icon-btn ess-list-move-down"
-                                            disabled="@(Disabled || index == Items.Count - 1)"
-                                            title="Move down" aria-label="@MoveLabel(Caption(item, index), false)"
-                                            @onclick="() => MoveAsync(index, 1)">
-                                        <EssentialsIcon Name="arrow-down" Size="16" />
+                                    bool open = IsExpanded(item);
+                                    <button type="button" class="ess-icon-btn ess-list-more @(open ? "is-open" : "")"
+                                            title="@(open ? "Hide the other settings" : "More settings")"
+                                            aria-expanded="@(open ? "true" : "false")"
+                                            aria-label="@((open ? "Hide more settings of " : "More settings of ") + Caption(item, index))"
+                                            @onclick="() => ToggleExpanded(item)">
+                                        <EssentialsIcon Name="chevron" Size="16" />
                                     </button>
                                 }
-                                <button type="button" class="ess-btn ess-btn-sm ess-list-clone" disabled="@Disabled"
+                                <button type="button" class="ess-icon-btn ess-list-clone" disabled="@Disabled"
                                         title="@CloneTitle" aria-label="@CloneLabel(Caption(item, index))"
                                         aria-describedby="@(StartsDisabled ? HintId : null)"
                                         @onclick="() => CloneAsync(index)">
-                                    <EssentialsIcon Name="copy" Size="14" /> Clone
+                                    <EssentialsIcon Name="copy" Size="16" />
                                 </button>
                                 <button type="button" class="ess-icon-btn" disabled="@Disabled"
                                         title="Remove entry" aria-label="Remove entry"
@@ -192,6 +207,12 @@
                                     }
                                 </ul>
                             }
+                            @if (HasMoreFields && IsExpanded(item))
+                            {
+                                <div class="ess-list-table-more">
+                                    @FieldGrid(index, item, field => !TableFields.Contains(field))
+                                </div>
+                            }
                         </div>
                     }
                 </div>
@@ -199,17 +220,95 @@
         }
         else
         {
-            @if (Items.Count == 0)
-            {
-                <div class="ess-list-empty">No entries yet.</div>
-            }
+            int selectedIndex = SelectedIndex;
+            <div class="ess-split">
+                <div class="ess-split-list">
+                    <div class="ess-split-toolbar">
+                        <button type="button" class="ess-btn ess-btn-sm ess-btn-primary" disabled="@Disabled" @onclick="AddAsync">
+                            <EssentialsIcon Name="plus" Size="14" /> @EffectiveAddLabel
+                        </button>
+                        <span class="ess-list-count">@(Items.Count - Enumerable.Range(0, Items.Count).Count(i => IsHidden(ItemAt(i))))</span>
+                    </div>
+                    @if (StartsDisabled)
+                    {
+                        <small class="ess-list-hint" id="@HintId">@CloneHint</small>
+                    }
+                    @if (Items.Count > FilterThreshold)
+                    {
+                        <input class="ess-input ess-split-filter" type="search" value="@_filter"
+                               placeholder="Filter by name" aria-label="@("Filter " + Option.Label)"
+                               @oninput="e => _filter = e.Value?.ToString() ?? string.Empty" />
+                    }
+                    @if (Items.Count == 0)
+                    {
+                        <div class="ess-list-empty">No entries yet.</div>
+                    }
+                    else
+                    {
+                        <ul class="ess-split-items" aria-label="@Option.Label">
+                            @for (int i = 0; i < Items.Count; i++)
+                            {
+                                int index = i;
+                                JsonObject item = ItemAt(index);
+                                if (!MatchesFilter(item, index))
+                                    continue;
+                                bool selected = index == selectedIndex;
+                                bool warned = Warnings(index).Count > 0;
+                                string summary = Summary(item);
+                                <li @key="item" class="ess-split-row @DropClass(index)"
+                                    @ondragenter="() => DragOver(index)"
+                                    @ondragover:preventDefault="CanReorder" @ondrop="() => DropAsync(index)"
+                                    @ondrop:preventDefault="CanReorder" @ondrop:stopPropagation="CanReorder">
+                                    @if (CanReorder && _filter.Length == 0)
+                                    {
+                                        @DragHandle(index, Caption(item, index))
+                                    }
+                                    <button type="button" class="ess-split-item @(selected ? "is-selected" : "") @(warned ? "has-warning" : "")"
+                                            aria-pressed="@(selected ? "true" : "false")"
+                                            @onclick="() => Select(index)">
+                                        @if (warned)
+                                        {
+                                            <span class="ess-warn-mark" title="Needs attention"><EssentialsIcon Name="alert" Size="14" /></span>
+                                        }
+                                        <span class="ess-split-text">
+                                            <span class="ess-split-name">@Caption(item, index)</span>
+                                            @if (summary.Length > 0)
+                                            {
+                                                <small class="ess-split-summary">@summary</small>
+                                            }
+                                        </span>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                        @if (_filter.Length > 0 && !Enumerable.Range(0, Items.Count).Any(i => MatchesFilter(ItemAt(i), i)))
+                        {
+                            <div class="ess-list-empty">Nothing matches "@_filter".</div>
+                        }
+                    }
+                    @if (WarningCount > 0)
+                    {
+                        <span class="ess-list-warn-count">
+                            <EssentialsIcon Name="alert" Size="12" /> @WarningCount with warnings
+                        </span>
+                    }
+                    @if (HiddenCount > 0)
+                    {
+                        <small class="ess-list-hint">@HiddenCount sim speed event@(HiddenCount == 1 ? " is" : "s are") on the Sim speed tab.</small>
+                    }
+                </div>
 
-            @for (int i = 0; i < Items.Count; i++)
+                <div class="ess-split-detail">
+            @if (selectedIndex < 0)
             {
-                int index = i;
+                <div class="ess-list-empty">@(Items.Count == 0 ? EffectiveAddLabel + " to start." : "Select an entry on the left.")</div>
+            }
+            else
+            {
+                int index = selectedIndex;
                 JsonObject item = ItemAt(index);
                 IReadOnlyList<string> warnings = Warnings(index);
-                <div class="ess-list-item @(warnings.Count > 0 ? "has-warning" : "")" @key="item">
+                <div class="ess-list-item ess-split-card @(warnings.Count > 0 ? "has-warning" : "")" @key="item">
                     <div class="ess-list-item-head">
                         <div class="ess-list-item-title">
                             @if (warnings.Count > 0)
@@ -222,21 +321,6 @@
                             <strong tabindex="-1" @ref="_rowRefs[index]">@Caption(item, index)</strong>
                         </div>
                         <div class="ess-list-row-actions">
-                            @if (CanReorder)
-                            {
-                                <button type="button" class="ess-icon-btn ess-list-move-up"
-                                        disabled="@(Disabled || index == 0)"
-                                        title="Move up" aria-label="@MoveLabel(Caption(item, index), true)"
-                                        @onclick="() => MoveAsync(index, -1)">
-                                    <EssentialsIcon Name="arrow-up" Size="16" />
-                                </button>
-                                <button type="button" class="ess-icon-btn ess-list-move-down"
-                                        disabled="@(Disabled || index == Items.Count - 1)"
-                                        title="Move down" aria-label="@MoveLabel(Caption(item, index), false)"
-                                        @onclick="() => MoveAsync(index, 1)">
-                                    <EssentialsIcon Name="arrow-down" Size="16" />
-                                </button>
-                            }
                             <button type="button" class="ess-btn ess-btn-sm ess-list-clone" disabled="@Disabled"
                                     title="@CloneTitle" aria-label="@CloneLabel(Caption(item, index))"
                                     aria-describedby="@(StartsDisabled ? HintId : null)"
@@ -259,160 +343,17 @@
                             }
                         </ul>
                     }
-                    <div class="ess-list-fields">
-                        @foreach (TriggerFieldSets.FieldSlot slot in SlotsOf(item))
-                        {
-                            OptionFieldDto field = slot.Field;
-                            Picker? picker = PickerOf(field);
-                            string label = FieldLabel(item, field);
-                            string? hint = FieldHint(item, field);
-                            if (slot.FirstIgnored)
-                            {
-                                <div class="ess-list-field ess-list-field-wide ess-list-ignored-note" role="note">
-                                    <span><EssentialsIcon Name="alert" Size="12" /> @TriggerFieldSets.IgnoredNote(TriggerFieldSets.TriggerOf(item))</span>
-                                </div>
-                            }
-                            <div class="ess-list-field @(field.Kind is "list" or "struct" ? "ess-list-field-wide" : "") @(slot.Ignored ? "ess-list-field-ignored" : "")">
-                                <span>@label</span>
-                                @if (field.Kind == "bool")
-                                {
-                                    <span class="ess-list-bool">
-                                        <input type="checkbox" checked="@Bool(item, field.Name)"
-                                               disabled="@Disabled" aria-label="@label"
-                                               @onchange="e => SetBoolAsync(index, field.Name, e)" />
-                                        <span>@(Bool(item, field.Name) ? "On" : "Off")</span>
-                                    </span>
-                                }
-                                else if (field.Kind == "enum" && field.IsFlags)
-                                {
-                                    <div class="ess-flag-group" role="group" aria-label="@label">
-                                        @foreach (string value in FlagValues(field))
-                                        {
-                                            bool selected = FlagSelected(Text(item, field.Name), value);
-                                            <label class="ess-flag">
-                                                <input type="checkbox" checked="@selected" disabled="@Disabled"
-                                                       aria-label="@FlagCaption(field, value)"
-                                                       @onchange="e => ToggleFlagAsync(index, field.Name, value, e)" />
-                                                <span>@FlagCaption(field, value)</span>
-                                            </label>
-                                        }
-                                    </div>
-                                    <small class="ess-list-field-desc">@FlagSummary(Text(item, field.Name), field)</small>
-                                }
-                                else if (field.Kind == "enum")
-                                {
-                                    <select class="ess-input ess-select" disabled="@Disabled"
-                                            aria-label="@label" title="@field.Description"
-                                            value="@Text(item, field.Name)"
-                                            @onchange="e => SetTextAsync(index, field.Name, e)">
-                                        @for (int valueIndex = 0; valueIndex < field.EnumValues.Count; valueIndex++)
-                                        {
-                                            string value = field.EnumValues[valueIndex];
-                                            string caption = valueIndex < field.EnumCaptions.Count
-                                                ? field.EnumCaptions[valueIndex]
-                                                : value;
-                                            <option value="@value" selected="@(Text(item, field.Name) == value)">@caption</option>
-                                        }
-                                    </select>
-                                    @if (_isAutoCommand && field.Name == "Trigger")
-                                    {
-                                        <small class="ess-list-field-desc">@TriggerFieldSets.Describe(TriggerFieldSets.TriggerOf(item))</small>
-                                    }
-                                }
-                                else if (field.Kind is "int" or "long" or "float" or "double")
-                                {
-                                    <input class="ess-input" type="number" disabled="@Disabled"
-                                           aria-label="@label" title="@field.Description"
-                                           value="@Number(item, field.Name)"
-                                           step="@(field.Kind is "int" or "long" ? "1" : "any")"
-                                           @onchange="e => SetNumberAsync(index, field.Name, e)" />
-                                }
-                                else if (field.Kind == "list")
-                                {
-                                    <StructuredListEditor Option="FieldOption(field)"
-                                                          Value="@Raw(item, field.Name)"
-                                                          ValueChanged="value => SetNestedAsync(index, field.Name, value)"
-                                                          Disabled="@Disabled"
-                                                          Depth="@(Depth + 1)"
-                                                          AddLabel="@NestedAddLabel(field.Label)"
-                                                          ResetVersion="@ResetVersion"
-                                                          Table="true" />
-                                }
-                                else if (field.Kind == "struct")
-                                {
-                                    <textarea class="ess-input ess-textarea ess-mono" rows="3"
-                                              disabled="@Disabled" aria-label="@label"
-                                              placeholder="{}"
-                                              @onchange="e => SetJsonAsync(index, field.Name, e)">@Raw(item, field.Name)</textarea>
-                                }
-                                else if (picker is { AllowCustom: true })
-                                {
-                                    <input class="ess-input" type="text" disabled="@Disabled"
-                                           aria-label="@label" title="@field.Description"
-                                           list="@SuggestionId(field)"
-                                           value="@Text(item, field.Name)"
-                                           @onchange="e => SetTextAsync(index, field.Name, e)" />
-                                }
-                                else if (picker is not null)
-                                {
-                                    <select class="ess-input ess-select" disabled="@Disabled"
-                                            aria-label="@label" title="@field.Description"
-                                            value="@Text(item, field.Name)"
-                                            @onchange="e => SetTextAsync(index, field.Name, e)">
-                                        @for (int suggestionIndex = 0; suggestionIndex < picker.Values.Count; suggestionIndex++)
-                                        {
-                                            string value = picker.Values[suggestionIndex];
-                                            string caption = suggestionIndex < picker.Captions.Count
-                                                ? picker.Captions[suggestionIndex]
-                                                : value;
-                                            <option value="@value" selected="@(string.Equals(Text(item, field.Name), value, StringComparison.OrdinalIgnoreCase))">@caption</option>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(Text(item, field.Name))
-                                            && !picker.Values.Any(value => string.Equals(value, Text(item, field.Name), StringComparison.OrdinalIgnoreCase)))
-                                        {
-                                            <option value="@Text(item, field.Name)" selected="true">@Text(item, field.Name)</option>
-                                        }
-                                    </select>
-                                }
-                                else
-                                {
-                                    string? problem = TimeProblem(item, field);
-                                    <input class="ess-input" type="text" disabled="@Disabled"
-                                           aria-label="@label" title="@(problem ?? field.Description)"
-                                           aria-invalid="@(problem is null ? null : "true")"
-                                           aria-describedby="@(problem is null ? null : ErrorId(index, field))"
-                                           value="@Text(item, field.Name)"
-                                           @onchange="e => SetTextAsync(index, field.Name, e)" />
-                                    if (problem is not null)
-                                    {
-                                        <small class="ess-list-field-error" id="@ErrorId(index, field)">@problem</small>
-                                    }
-                                }
-                                @if (!string.IsNullOrWhiteSpace(hint))
-                                {
-                                    <small class="ess-list-field-desc">@hint</small>
-                                }
-                            </div>
-                        }
-                    </div>
+                    @FieldGrid(index, item, field => !IsAdvanced(field))
+                    @if (Option.ItemFields.Any(IsAdvanced))
+                    {
+                        <details class="ess-list-advanced">
+                            <summary>Advanced</summary>
+                            @FieldGrid(index, item, IsAdvanced)
+                        </details>
+                    }
                 </div>
             }
-
-            <div class="ess-list-actions">
-                <button type="button" class="ess-btn ess-btn-sm" disabled="@Disabled" @onclick="AddAsync">
-                    <EssentialsIcon Name="plus" Size="14" /> @EffectiveAddLabel
-                </button>
-                <span class="ess-list-count">@Items.Count entr@(Items.Count == 1 ? "y" : "ies")</span>
-                @if (WarningCount > 0)
-                {
-                    <span class="ess-list-warn-count">
-                        <EssentialsIcon Name="alert" Size="12" /> @WarningCount with warnings
-                    </span>
-                }
-                @if (StartsDisabled)
-                {
-                    <small class="ess-list-hint" id="@HintId">@CloneHint</small>
-                }
+                </div>
             </div>
         }
     }
@@ -474,12 +415,15 @@
     [Parameter] public string AddLabel { get; set; } = "Add entry";
     [Parameter] public bool Table { get; set; }
 
-    // Adds a Move up and a Move down button to every entry. The lists whose order matters have them
-    // without this parameter; it turns them on for any other list of entries.
+    // Adds a drag handle to every entry. The lists whose order matters have one without this
+    // parameter; it turns it on for any other list of entries.
     [Parameter] public bool Reorder { get; set; }
 
     // The online players offered as the subject of the per-player permission rules.
     [Parameter] public IReadOnlyList<SuggestionEntry>? PlayerSuggestions { get; set; }
+
+    // Shows only the auto commands of this trigger, and adds new ones with it (the Sim speed tab).
+    [Parameter] public string? OnlyTrigger { get; set; }
 
     // A number that changes when the page replaces the whole config (Apply, Reset, Reload, a loaded
     // profile). A change ends the offer to undo a removal.
@@ -507,9 +451,181 @@
     private bool CanReorder =>
         Option.ItemFields.Count > 0 && (Reorder || OrderedLists.Contains(Option.Name));
 
-    // The Clone and Remove buttons of a row share this last table column, with the two move
-    // buttons when the entries can be reordered.
-    private string ActionsColumn => CanReorder ? "200px" : "120px";
+    // The Clone and Remove buttons of a row share this last table column, with the More button
+    // when the row has settings that open below it. Reordering is the drag handle in the first column.
+    private string ActionsColumn => 36 * (2 + (HasMoreFields ? 1 : 0)) + 8 + "px";
+
+    // The entry being dragged by its handle, and the entry it is over.
+    private int? _dragIndex;
+    private int? _dropIndex;
+
+    private string DropClass(int index) =>
+        _dragIndex is int from && _dropIndex == index && from != index
+            ? (from < index ? "is-drop-after" : "is-drop-before")
+            : "";
+
+    private void DragOver(int index)
+    {
+        if (_dragIndex is not null)
+            _dropIndex = index;
+    }
+
+    private void EndDrag()
+    {
+        _dragIndex = null;
+        _dropIndex = null;
+    }
+
+    private async Task DropAsync(int index)
+    {
+        int? from = _dragIndex;
+        EndDrag();
+        if (from is int source)
+            await MoveToAsync(source, index);
+    }
+
+    // Alt+Up and Alt+Down on a handle move its entry without a mouse.
+    private async Task HandleKeyAsync(KeyboardEventArgs args, int index)
+    {
+        if (!args.AltKey)
+            return;
+        if (args.Key == "ArrowUp")
+            await MoveAsync(index, -1);
+        else if (args.Key == "ArrowDown")
+            await MoveAsync(index, 1);
+    }
+
+    private RenderFragment DragHandle(int index, string caption) =>
+        @<span class="ess-drag-handle" draggable="@(Disabled ? "false" : "true")" role="button" tabindex="0"
+               title="Drag to reorder (Alt+Up or Alt+Down with the keyboard)"
+               aria-label="@("Reorder " + caption)"
+               @ondragstart="() => _dragIndex = index" @ondragend="EndDrag"
+               @onkeydown="e => HandleKeyAsync(e, index)">
+            <EssentialsIcon Name="grip" Size="16" />
+        </span>;
+
+    // A list of more entries than this offers a filter by name above its list.
+    private const int FilterThreshold = 8;
+
+    // The entry shown on the right of a list of entries, and the text typed in its filter.
+    private int _selected;
+    private string _filter = "";
+
+    // The table rows whose other settings are shown below the row.
+    private readonly HashSet<JsonObject> _expanded = new(ReferenceEqualityComparer.Instance);
+
+    private int SelectedIndex
+    {
+        get
+        {
+            if (Items.Count == 0)
+                return -1;
+            int index = Math.Clamp(_selected, 0, Items.Count - 1);
+            if (!IsHidden(ItemAt(index)))
+                return index;
+            for (int i = 0; i < Items.Count; i++)
+            {
+                if (!IsHidden(ItemAt(i)))
+                    return i;
+            }
+            return -1;
+        }
+    }
+
+    private void Select(int index) => _selected = index;
+
+    private bool MatchesFilter(JsonObject item, int index) =>
+        !IsHidden(item)
+        && (_filter.Length == 0
+        || Caption(item, index).Contains(_filter, StringComparison.OrdinalIgnoreCase)
+        || Summary(item).Contains(_filter, StringComparison.OrdinalIgnoreCase));
+
+    // The second line of an entry in the list: its trigger or first choice, and the size of its first list.
+    private string Summary(JsonObject item)
+    {
+        List<string> parts = new List<string>();
+        OptionFieldDto? choice = Option.ItemFields.FirstOrDefault(field => field.Kind == "enum" && !field.IsFlags);
+        if (choice is not null)
+        {
+            string value = Text(item, choice.Name);
+            int position = choice.EnumValues.IndexOf(value);
+            string caption = position >= 0 && position < choice.EnumCaptions.Count ? choice.EnumCaptions[position] : value;
+            if (caption.Length > 0)
+                parts.Add(caption);
+        }
+
+        OptionFieldDto? list = Option.ItemFields.FirstOrDefault(field => field.Kind == "list");
+        if (list is not null && item[list.Name] is JsonArray entries)
+        {
+            string noun = list.Label.ToLowerInvariant();
+            parts.Add($"{entries.Count} {(entries.Count == 1 ? noun.TrimEnd('s') : noun)}");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    // The stable id of an entry is kept out of the way: it is rarely edited by hand.
+    private static bool IsAdvanced(OptionFieldDto field) =>
+        string.Equals(field.Name, "Id", StringComparison.Ordinal);
+
+    private static bool IsSimple(OptionFieldDto field) =>
+        field.Kind is not "list" and not "struct" && !field.IsFlags;
+
+    // The columns of a table: every member of a small entry, or the main members of a larger one
+    // (a choice first, then the caption, then the rest, a delay last), whose other members open below the row.
+    private IReadOnlyList<OptionFieldDto> TableFields
+    {
+        get
+        {
+            if (Option.ItemFields.Count <= 4 && Option.ItemFields.All(IsSimple))
+                return Option.ItemFields;
+
+            List<OptionFieldDto> simple = Option.ItemFields.Where(member => IsSimple(member) && !IsAdvanced(member)).ToList();
+            OptionFieldDto? choice = simple.FirstOrDefault(member => member.Kind == "enum");
+            // One choice (the action), the caption (the command line), the delay, then the rest.
+            return simple
+                .OrderBy(member => ReferenceEquals(member, choice) ? 0
+                    : member.Name == Option.ItemCaption ? 1
+                    : member.Name == "Delay" ? 2
+                    : member.Kind == "enum" ? 4
+                    : 3)
+                .Take(3)
+                .OrderBy(member => member.Name == "Delay" ? 1 : 0)
+                .ToList();
+        }
+    }
+
+    // Long free text (a reply, a message) gets a box of several lines across the whole form.
+    private bool IsLongText(OptionFieldDto member) =>
+        member.Kind == "string"
+        && PickerOf(member) is null
+        && (member.Name.EndsWith("Response", StringComparison.Ordinal)
+            || member.Name.EndsWith("Message", StringComparison.Ordinal));
+
+    // The Sim speed tab edits the sim speed events (OnlyTrigger is SimSpeed), so the list of auto
+    // commands leaves them out.
+    private bool IsHidden(JsonObject item) =>
+        _isAutoCommand
+        && Depth == 0
+        && (OnlyTrigger == SimSpeedTrigger ? !SimSpeedView.IsSimSpeed(item) : SimSpeedView.IsSimSpeed(item));
+
+    private const string SimSpeedTrigger = "SimSpeed";
+
+    private int HiddenCount =>
+        string.IsNullOrEmpty(OnlyTrigger) ? Enumerable.Range(0, Items.Count).Count(i => IsHidden(ItemAt(i))) : 0;
+
+    private bool HasMoreFields => UseTable && TableFields.Count < Option.ItemFields.Count;
+
+    // Long tables (steps) number their rows, as the order is the order they run in.
+    private bool Numbered => HasMoreFields;
+
+    private bool IsExpanded(JsonObject item) => _expanded.Contains(item);
+
+    private void ToggleExpanded(JsonObject item)
+    {
+        if (!_expanded.Remove(item))
+            _expanded.Add(item);
+    }
 
     private JsonArray Items { get; set; } = new();
     private string _lastValue = "";
@@ -548,17 +664,24 @@
     private bool IsNumber =>
         Option.ElementKind is "Int32" or "Int64" or "Single" or "Double" or "Decimal";
 
+    // A small entry is a table row anywhere; a larger one is a row with a More button inside an entry
+    // and in a sequence of steps (a restart countdown), as a list of named entries (auto commands,
+    // presets, info commands) shows the names on the left instead.
     private bool UseTable =>
         Table
-        && Option.ItemFields.Count is >= 2 and <= 4
-        && Option.ItemFields.All(optionField =>
-            optionField.Kind is not "list" and not "struct" && !optionField.IsFlags
-        );
+        && Option.ItemFields.Count >= 2
+        && TableFields.Count >= 2
+        && (Depth > 0 || TableFields.Count == Option.ItemFields.Count || IsStepSequence);
+
+    private bool IsStepSequence =>
+        Option.ItemFields.Any(member => string.Equals(member.Name, "Delay", StringComparison.Ordinal));
 
     private string TableColumns =>
         string.Join(
             " ",
-            Option.ItemFields.Select(optionField =>
+            (CanReorder ? new[] { "24px" } : Array.Empty<string>())
+            .Concat(Numbered ? new[] { "28px" } : Array.Empty<string>())
+            .Concat(TableFields.Select(optionField =>
                     optionField.Kind switch
                     {
                         "bool" => "80px",
@@ -569,12 +692,161 @@
                         "string" => "minmax(0, 1.4fr)",
                         _ => "minmax(0, 1fr)",
                     }
-                )
+                ))
                 .Append(ActionsColumn)
         );
 
     private static string TableHeader(OptionFieldDto field) =>
         field.Name == "Delay" ? $"{field.Label} (HH:MM:SS)" : field.Label;
+
+    // The form of one entry: the members <paramref name="include"/> accepts, in the order of the
+    // entry (the auto commands in the order of their trigger). A member's description is its tooltip;
+    // only the trigger's meaning, the chosen days and problems are written out.
+    private RenderFragment FieldGrid(int index, JsonObject item, Func<OptionFieldDto, bool> include) =>
+        @<div class="ess-list-fields">
+            @foreach (TriggerFieldSets.FieldSlot slot in SlotsOf(item).Where(candidate => include(candidate.Field)))
+            {
+                OptionFieldDto field = slot.Field;
+                Picker? picker = PickerOf(field);
+                string label = FieldLabel(item, field);
+                string? hint = FieldHint(item, field);
+                if (slot.FirstIgnored)
+                {
+                    <div class="ess-list-field ess-list-field-wide ess-list-ignored-note" role="note">
+                        <span><EssentialsIcon Name="alert" Size="12" /> @TriggerFieldSets.IgnoredNote(TriggerFieldSets.TriggerOf(item))</span>
+                    </div>
+                }
+                <div class="ess-list-field @(field.Kind is "list" or "struct" || field.IsFlags || IsLongText(field) ? "ess-list-field-wide" : "") @(slot.Ignored ? "ess-list-field-ignored" : "")">
+                    <span class="ess-list-field-label" title="@hint">
+                        @label
+                        @if (!string.IsNullOrWhiteSpace(hint) && field.Kind != "list")
+                        {
+                            <span class="ess-list-field-info" aria-hidden="true"><EssentialsIcon Name="info" Size="12" /></span>
+                        }
+                    </span>
+                    @if (field.Kind == "bool")
+                    {
+                        <span class="ess-list-bool">
+                            <input type="checkbox" checked="@Bool(item, field.Name)"
+                                   disabled="@Disabled" aria-label="@label" title="@hint"
+                                   @onchange="e => SetBoolAsync(index, field.Name, e)" />
+                            <span>@(Bool(item, field.Name) ? "On" : "Off")</span>
+                        </span>
+                    }
+                    else if (field.Kind == "enum" && field.IsFlags)
+                    {
+                        <div class="ess-flag-group" role="group" aria-label="@label">
+                            @foreach (string value in FlagValues(field))
+                            {
+                                bool selected = FlagSelected(Text(item, field.Name), value);
+                                <label class="ess-flag">
+                                    <input type="checkbox" checked="@selected" disabled="@Disabled"
+                                           aria-label="@FlagCaption(field, value)"
+                                           @onchange="e => ToggleFlagAsync(index, field.Name, value, e)" />
+                                    <span>@FlagCaption(field, value)</span>
+                                </label>
+                            }
+                        </div>
+                        <small class="ess-list-field-desc">@FlagSummary(Text(item, field.Name), field)</small>
+                    }
+                    else if (field.Kind == "enum")
+                    {
+                        <select class="ess-input ess-select" disabled="@Disabled"
+                                aria-label="@label" title="@hint"
+                                value="@Text(item, field.Name)"
+                                @onchange="e => SetTextAsync(index, field.Name, e)">
+                            @for (int valueIndex = 0; valueIndex < field.EnumValues.Count; valueIndex++)
+                            {
+                                string value = field.EnumValues[valueIndex];
+                                string caption = valueIndex < field.EnumCaptions.Count
+                                    ? field.EnumCaptions[valueIndex]
+                                    : value;
+                                <option value="@value" selected="@(Text(item, field.Name) == value)">@caption</option>
+                            }
+                        </select>
+                        @if (_isAutoCommand && field.Name == "Trigger")
+                        {
+                            <small class="ess-list-field-desc">@TriggerFieldSets.Describe(TriggerFieldSets.TriggerOf(item))</small>
+                        }
+                    }
+                    else if (field.Kind is "int" or "long" or "float" or "double")
+                    {
+                        <input class="ess-input" type="number" disabled="@Disabled"
+                               aria-label="@label" title="@hint"
+                               value="@Number(item, field.Name)"
+                               step="@(field.Kind is "int" or "long" ? "1" : "any")"
+                               @onchange="e => SetNumberAsync(index, field.Name, e)" />
+                    }
+                    else if (field.Kind == "list")
+                    {
+                        <StructuredListEditor Option="FieldOption(field)"
+                                              Value="@Raw(item, field.Name)"
+                                              ValueChanged="value => SetNestedAsync(index, field.Name, value)"
+                                              Disabled="@Disabled"
+                                              Depth="@(Depth + 1)"
+                                              AddLabel="@NestedAddLabel(field.Label)"
+                                              ResetVersion="@ResetVersion"
+                                              Table="true" />
+                    }
+                    else if (field.Kind == "struct")
+                    {
+                        <textarea class="ess-input ess-textarea ess-mono" rows="3"
+                                  disabled="@Disabled" aria-label="@label"
+                                  placeholder="{}"
+                                  @onchange="e => SetJsonAsync(index, field.Name, e)">@Raw(item, field.Name)</textarea>
+                    }
+                    else if (IsLongText(field))
+                    {
+                        <textarea class="ess-input ess-textarea" rows="3"
+                                  disabled="@Disabled" aria-label="@label" title="@hint"
+                                  @onchange="e => SetTextAsync(index, field.Name, e)">@Text(item, field.Name)</textarea>
+                    }
+                    else if (picker is { AllowCustom: true })
+                    {
+                        <input class="ess-input" type="text" disabled="@Disabled"
+                               aria-label="@label" title="@hint"
+                               list="@SuggestionId(field)"
+                               value="@Text(item, field.Name)"
+                               @onchange="e => SetTextAsync(index, field.Name, e)" />
+                    }
+                    else if (picker is not null)
+                    {
+                        <select class="ess-input ess-select" disabled="@Disabled"
+                                aria-label="@label" title="@hint"
+                                value="@Text(item, field.Name)"
+                                @onchange="e => SetTextAsync(index, field.Name, e)">
+                            @for (int suggestionIndex = 0; suggestionIndex < picker.Values.Count; suggestionIndex++)
+                            {
+                                string value = picker.Values[suggestionIndex];
+                                string caption = suggestionIndex < picker.Captions.Count
+                                    ? picker.Captions[suggestionIndex]
+                                    : value;
+                                <option value="@value" selected="@(string.Equals(Text(item, field.Name), value, StringComparison.OrdinalIgnoreCase))">@caption</option>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(Text(item, field.Name))
+                                && !picker.Values.Any(value => string.Equals(value, Text(item, field.Name), StringComparison.OrdinalIgnoreCase)))
+                            {
+                                <option value="@Text(item, field.Name)" selected="true">@Text(item, field.Name)</option>
+                            }
+                        </select>
+                    }
+                    else
+                    {
+                        string? problem = TimeProblem(item, field);
+                        <input class="ess-input" type="text" disabled="@Disabled"
+                               aria-label="@label" title="@(problem ?? hint)"
+                               aria-invalid="@(problem is null ? null : "true")"
+                               aria-describedby="@(problem is null ? null : ErrorId(index, field))"
+                               value="@Text(item, field.Name)"
+                               @onchange="e => SetTextAsync(index, field.Name, e)" />
+                        if (problem is not null)
+                        {
+                            <small class="ess-list-field-error" id="@ErrorId(index, field)">@problem</small>
+                        }
+                    }
+                </div>
+            }
+        </div>;
 
     private string SuggestionId(OptionFieldDto field) =>
         $"ess-suggest-{_instanceId}-{field.Name}";
@@ -865,10 +1137,15 @@
     private async Task AddAsync()
     {
         _error = "";
-        if (Option.ItemFields.Count > 0)
+        if (_isAutoCommand && OnlyTrigger == SimSpeedTrigger)
+            Items.Add(SimSpeedView.NewEvent(SimSpeedView.Names(Items)));
+        else if (Option.ItemFields.Count > 0)
             Items.Add(NewItem());
         else
             Items.Add(IsNumber ? JsonValue.Create(0) : JsonValue.Create(""));
+
+        _selected = Items.Count - 1;
+        _filter = "";
 
         await PublishAsync();
     }
@@ -920,6 +1197,7 @@
 
         _rowRefs.Clear();
         _focusIndex = position;
+        _selected = position;
         await PublishAsync();
     }
 
@@ -945,7 +1223,7 @@
     private async Task MoveAsync(int index, int offset)
     {
         int target = index + offset;
-        if (index < 0 || index >= Items.Count || target < 0 || target >= Items.Count)
+        if (Disabled || index < 0 || index >= Items.Count || target < 0 || target >= Items.Count)
             return;
 
         JsonNode? entry = Items[index];
@@ -962,6 +1240,30 @@
             _rowRefs[index] = targetRow;
 
         _focusIndex = target;
+        if (_selected == index)
+            _selected = target;
+        else if (_selected == target)
+            _selected = index;
+        await PublishAsync();
+    }
+
+    // Moves an entry to the place of another, as a drop of its handle does.
+    private async Task MoveToAsync(int from, int to)
+    {
+        if (Disabled || from == to || from < 0 || from >= Items.Count || to < 0 || to >= Items.Count)
+            return;
+
+        JsonNode? entry = Items[from];
+        Items.RemoveAt(from);
+        Items.Insert(to, entry);
+        if (_selected == from)
+            _selected = to;
+        else if (from < _selected && to >= _selected)
+            _selected--;
+        else if (from > _selected && to <= _selected)
+            _selected++;
+        _error = "";
+        _rowRefs.Clear();
         await PublishAsync();
     }
 
@@ -975,6 +1277,8 @@
             : PrimitiveCaption(index);
         JsonNode? removed = Items[index];
         Items.RemoveAt(index);
+        if (index < _selected)
+            _selected--;
         _error = "";
         _removal = new Removal(index, removed, $"Removed {caption}.");
         await PublishAsync(keepRemoval: true);
@@ -992,6 +1296,7 @@
         _error = "";
         _rowRefs.Clear();
         _focusIndex = position;
+        _selected = position;
         await PublishAsync();
     }
 

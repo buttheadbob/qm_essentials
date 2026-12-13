@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: MIT
 """Keyboard use of the page: Tab order, visible focus, dialogs, menus.
 
-Covered: the order in which Tab visits the header buttons, the summary cards and
-the tabs; that every one of them shows a focus indicator when reached by the
-keyboard; opening a tab with Enter and with Space; the server menu with the
-keyboard; the confirm dialog (the confirm button has the focus, Tab and Shift+Tab
-stay inside the dialog, Escape closes it and returns the focus to the button that
-opened it); and axe on the dialog.
+Covered: the order in which Tab visits the header buttons, the tabs, the search
+box and the summary cards; that every one of them shows a focus indicator when
+reached by the keyboard; opening a tab with Enter and with Space; the server menu
+with the keyboard; the confirm dialog (the confirm button has the focus, Tab and
+Shift+Tab stay inside the dialog, Escape closes it and returns the focus to the
+button that opened it); and axe on the dialog.
 
 Not covered: the focus order inside the long config editor (axe checks its
 controls' names and roles; the order follows the document).
@@ -21,18 +21,19 @@ import pytest
 
 from tests.expect import expect, expect_equal, expect_in
 
-from .page import TABS, button, tab_id
+from .page import TABS, tab_id
 
 if TYPE_CHECKING:
     from .page import EssentialsUi
 
 pytestmark = [pytest.mark.e2e, pytest.mark.ui]
 
-SUMMARY_CARDS = 5
+SUMMARY_CARDS = 3
 FIRST_STOPS = (
     ("ess-btn", "ess-btn", "ess-server-trigger")
-    + ("ess-summary-card",) * SUMMARY_CARDS
     + ("ess-tab",) * len(TABS)
+    + ("ess-input", "ess-btn")
+    + ("ess-summary-card",) * SUMMARY_CARDS
 )
 # Text of the element that has the keyboard focus, its first class, whether it
 # is inside the confirm dialog, and whether it shows a focus ring.
@@ -52,7 +53,7 @@ FOCUS_DESCRIPTION = """
 }
 """
 TAB_ENTER_TARGET = "Homes"
-TAB_SPACE_TARGET = "Logs"
+TAB_SPACE_TARGET = "Discord"
 DIALOG_TAB_PRESSES = 6
 EDITED_COOLDOWN = 77
 
@@ -116,7 +117,7 @@ def test_the_confirm_dialog_holds_the_focus_and_gives_it_back(
     """The dialog focuses its button, traps Tab, closes on Escape, gives focus back."""
     ui.set_number("HomeCooldownSeconds", EDITED_COOLDOWN)
     ui.wait_config_state("Unsaved changes")
-    opener = button(ui.page.locator(".ess-config-toolbar"), "Reload")
+    opener = ui.header_button("Refresh server")
     opener.focus()
     ui.page.keyboard.press("Enter")
     ui.wait_dialog("Discard unsaved changes?")
@@ -137,6 +138,8 @@ def test_the_confirm_dialog_holds_the_focus_and_gives_it_back(
     ui.page.wait_for_timeout(300)
     restored = focus_state(ui)
     expect_in(
-        "Reload", str(restored["text"]), "the button that has the focus after Escape"
+        "Refresh server",
+        str(restored["text"]),
+        "the button that has the focus after Escape",
     )
     expect_equal(ui.number_of("HomeCooldownSeconds"), str(EDITED_COOLDOWN), "edit kept")

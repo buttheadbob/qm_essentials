@@ -66,6 +66,14 @@ public sealed class E2ECommands : CommandModule
     [Permission(MyPromoteLevel.Owner)]
     public string DumpSafeZones() => Run(E2ECleanup.DumpSafeZones);
 
+    [Command("legacy write", "Write a main-branch legacy config for the import tests: legacy write [motd].")]
+    [Permission(MyPromoteLevel.Owner)]
+    public string LegacyWrite(string motd = null) => Run(() => E2ELegacy.Write(motd));
+
+    [Command("legacy status", "Report the legacy config and the archived copies.")]
+    [Permission(MyPromoteLevel.Owner)]
+    public string LegacyStatus() => Run(E2ELegacy.Status);
+
     [Command("as", "Run a command line as an identity: as <identityId> <level> <line...>.")]
     [Permission(MyPromoteLevel.Owner)]
     public string RunAs(long identityId, string level, params string[] line) =>

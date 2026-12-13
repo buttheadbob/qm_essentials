@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace EssentialsQuasar.Ui;
 
 /// <summary>
-/// The Quasar 1.7 browser contract: the worker adapter owns game state, files and
+/// The Quasar 1.8 browser contract: the worker adapter owns game state, files and
 /// authorization; the browser assembly owns the rendered page. These types are
 /// compiled into the browser assembly, so the browser must not reference the
 /// worker adapter or any Quasar server type.
@@ -86,6 +86,12 @@ public static class EssentialsOperations
 
     /// <summary><see cref="ImportPathRequest"/> in, <see cref="ImportResultDto"/> out.</summary>
     public const string ImportApply = "import.apply";
+
+    /// <summary><see cref="ImportFileUploadRequest"/> and an <see cref="ImportFileBody"/> upload in, <see cref="ImportResultDto"/> out.</summary>
+    public const string ImportFileCheck = "import.file.check";
+
+    /// <summary><see cref="ImportFileUploadRequest"/> and an <see cref="ImportFileBody"/> upload in, <see cref="ImportResultDto"/> out.</summary>
+    public const string ImportFileApply = "import.file.apply";
 
     /// <summary><see cref="ServerIdRequest"/> in, <see cref="CommandsListResponse"/> out.</summary>
     public const string CommandsList = "commands.list";
@@ -517,6 +523,22 @@ public sealed class ImportPathRequest
 {
     public string ServerId { get; set; } = "";
     public string Path { get; set; } = "";
+}
+
+/// <summary>
+/// A legacy config picked or dropped on the page, from the admin's own computer. The file
+/// travels as an <see cref="ImportFileBody"/> upload; the game server saves a copy and imports it.
+/// </summary>
+public sealed class ImportFileUploadRequest
+{
+    public string ServerId { get; set; } = "";
+    public string FileName { get; set; } = "";
+}
+
+public sealed class ImportFileBody
+{
+    /// <summary>The raw bytes of the file, base64, so the server reads its own encoding header.</summary>
+    public string ContentBase64 { get; set; } = "";
 }
 
 public sealed class ImportResultDto

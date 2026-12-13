@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import time
 
-
 import prefabs
 import world
 from conftest import wait_until

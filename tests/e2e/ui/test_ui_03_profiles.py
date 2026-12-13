@@ -1,6 +1,6 @@
 # Copyright (c) 2021
 # SPDX-License-Identifier: MIT
-"""Config profiles on the Config tab: save, overwrite, load, assign, delete.
+"""Config profiles under Settings › Profiles: save, overwrite, load, assign, delete.
 
 Covered: Save profile (a new name and an existing one, with the overwrite
 dialog), Load (with the dialog that asks before it replaces unsaved edits and
@@ -49,7 +49,8 @@ SECOND_VALUE = 66
 
 
 def save_profile(ui: EssentialsUi, name: str) -> None:
-    """Type a profile name into Save as and click Save profile."""
+    """Open Settings › Profiles, type a name into Save as and save it."""
+    ui.open_profiles()
     box = ui.page.get_by_placeholder("Profile name", exact=True)
     box.fill(name)
     box.press("Tab")
@@ -73,11 +74,13 @@ def test_save_load_and_delete_a_profile(ui: EssentialsUi, world: World) -> None:
         )
 
         ui.set_number(COOLDOWN, SECOND_VALUE)
+        ui.open_profiles()
         button(ui.page, "Load").click()
         ui.wait_dialog("Discard unsaved changes?")
         ui.check_axe("load-profile-dialog")
         ui.cancel_dialog()
         expect_equal(ui.number_of(COOLDOWN), str(SECOND_VALUE), "the edit after Cancel")
+        ui.open_profiles()
         button(ui.page, "Load").click()
         ui.wait_dialog("Discard unsaved changes?")
         ui.confirm_dialog("Discard and load")
@@ -85,6 +88,7 @@ def test_save_load_and_delete_a_profile(ui: EssentialsUi, world: World) -> None:
         expect_equal(ui.number_of(COOLDOWN), str(FIRST_VALUE), "the loaded value")
         expect_equal(ui.config_state(), UNSAVED, "a loaded profile is not applied yet")
 
+        ui.open_profiles()
         button(ui.page, "Delete").click()
         ui.wait_dialog("Delete config profile")
         ui.check_axe("delete-profile-dialog")
@@ -171,6 +175,7 @@ def test_the_assignment_checkbox_applies_a_profile_automatically(
 
 def test_a_profile_name_is_needed_to_load_or_delete(ui: EssentialsUi) -> None:
     """Load and Delete stay disabled while no profile is chosen."""
+    ui.open_profiles()
     expect(button(ui.page, "Load").is_disabled(), "Load is enabled without a profile")
     expect(
         button(ui.page, "Delete").is_disabled(), "Delete is enabled without a profile"

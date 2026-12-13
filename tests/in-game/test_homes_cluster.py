@@ -12,7 +12,6 @@ from __future__ import annotations
 import shutil
 
 import pytest
-
 import session
 from session import SERVER
 

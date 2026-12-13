@@ -16,10 +16,16 @@ services:
     build:
       context: ../..
       dockerfile: tests/docker/Dockerfile
+      # The local Quasar of QUASAR_FROM=local: the run and preview scripts
+      # export it into artifacts/e2e/quasar-local. Unused (and only this small
+      # folder) otherwise.
+      additional_contexts:
+        quasar-local: ${E2E_QUASAR_LOCAL:-.}
       args:
         QUASAR_VERSION: ${QUASAR_VERSION:-latest}
         MAGNETAR_VERSION: ${MAGNETAR_VERSION:-latest}
-        QUASAR_REF: ${QUASAR_REF:-main}
+        QUASAR_REF: ${QUASAR_REF:-auto}
+        QUASAR_FROM: ${E2E_QUASAR_FROM:-release}
         SOURCE_STAMP: ${E2E_SOURCE_STAMP:-0}
     image: essentials-e2e-quasar:local
     entrypoint: ["/usr/local/bin/e2e-prepare"]

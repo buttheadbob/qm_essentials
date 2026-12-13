@@ -62,7 +62,7 @@ internal static class E2EAs
             string.IsNullOrEmpty(name)
             || !char.IsLetter(name[0])
             || !Enum.TryParse(name, true, out MyPromoteLevel level)
-            || !Enum.IsDefined(level)
+            || !Enum.IsDefined(typeof(MyPromoteLevel), level)
         )
             throw new E2EFailure("the level must be None, Scripter, Moderator, SpaceMaster, Admin or Owner");
         return level;

@@ -105,8 +105,10 @@ def main() -> None:
         "`None` < `Scripter` < `Moderator` < `SpaceMaster` < `Admin` < `Owner`.",
         "Commands without an explicit level require **Admin**.",
         "",
-        f"**{len(all_commands)} commands**: {len(player)} player under `!ess`, "
-        f"{len(top_level)} short-root player, {len(admin)} admin.",
+        (
+            f"**{len(all_commands)} commands**: {len(player)} player under `!ess`, "
+            f"{len(top_level)} short-root player, {len(admin)} admin."
+        ),
         "",
         "## Player commands",
         "",

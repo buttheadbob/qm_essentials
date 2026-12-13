@@ -1,6 +1,6 @@
 # Copyright (c) 2021
 # SPDX-License-Identifier: MIT
-"""Block and cleanup presets in the list editors of the Config tab.
+"""Block and cleanup presets on the Presets tab (Blocks and Cleanup).
 
 Covered: adding a block preset with an action and an item (selector and value),
 editing the item, adding a cleanup preset, Apply, the config the server then
@@ -168,6 +168,7 @@ def test_a_block_preset_is_cloned_with_its_items(
     expect_equal(copied.value(0, "Value"), "Power", "item value of the copy")
     copied.pick(0, "Selector", "Type")
     copied.fill(0, "Value", "Reactor")
+    items = editor.nested(0, ITEMS_POSITION)
     expect_equal(
         items.value(0, "Value"), "Power", "the original item after the copy was edited"
     )
@@ -226,6 +227,7 @@ def test_a_cleanup_preset_is_cloned_with_its_targets(
     expect_equal(copied.value(0, "Condition"), "blockslessthan", "condition of the copy")
     expect_equal(copied.value(0, "Parameter"), "5", "target parameter of the copy")
     copied.fill(0, "Parameter", "9")
+    targets = editor.nested(0, TARGETS_POSITION)
     expect_equal(
         targets.value(0, "Parameter"), "5", "the original target after the copy changed"
     )

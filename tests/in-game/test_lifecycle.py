@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import time
 
-import pytest
-
 import prefabs
+import pytest
 from conftest import auto, step
 from session import FRONT
 

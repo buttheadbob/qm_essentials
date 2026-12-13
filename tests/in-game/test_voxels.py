@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import time
 
-import pytest
-
 import prefabs
+import pytest
 from conftest import confirm, wait_until
 from session import offset, parse
 
@@ -162,7 +161,7 @@ def test_cleanup_unused_asteroids(game, rock):
 
 
 def test_cleanup_skips_asteroids_with_someone_near(game, rock):
-    rock_id, _ = rock
+    _rock_id, _ = rock
     game.a.teleport(offset(SURFACE, dz=10))
     assert game.a.ess("voxels cleanup asteroids") == "Found 0 asteroid voxel map(s)."
 

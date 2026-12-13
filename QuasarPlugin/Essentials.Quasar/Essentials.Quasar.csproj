@@ -11,15 +11,21 @@
     <AssemblyName Condition="'$(EssentialsTestIdentity)' == 'true'">EssentialsQuasarTest</AssemblyName>
     <RootNamespace>EssentialsQuasar</RootNamespace>
     <QuasarPluginAbstractionsProject Condition="'$(QuasarPluginAbstractionsProject)' == ''">..\..\..\quasar\Quasar.Plugin.Abstractions\Quasar.Plugin.Abstractions.csproj</QuasarPluginAbstractionsProject>
+    <QuasarPluginAbstractionsDir Condition="'$(QuasarPluginAbstractionsAssembly)' != ''">$([System.IO.Path]::GetDirectoryName('$(QuasarPluginAbstractionsAssembly)'))</QuasarPluginAbstractionsDir>
+    <SimpleDiscordDotNetAssembly Condition="'$(QuasarPluginAbstractionsDir)' != ''">$(QuasarPluginAbstractionsDir)\SimpleDiscordDotNet.dll</SimpleDiscordDotNetAssembly>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(EssentialsTestIdentity)' == 'true'">
     <DefineConstants>$(DefineConstants);ESSENTIALS_TEST_IDENTITY</DefineConstants>
   </PropertyGroup>
 
+  <!-- SimpleDiscordDotNet is not pinned here: the plugin runs on the copy the Quasar
+       worker ships, so it builds against the version of the Quasar it references.
+       The abstractions project brings it in as its own package reference; with the
+       abstractions DLL, the copy next to that DLL is referenced (Quasar's
+       Docs/QuasarPluginSystem.md, "Discord commands and interactions"). -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="SimpleDiscordDotNet" Version="1.12.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -31,6 +37,18 @@
       <HintPath>$(QuasarPluginAbstractionsAssembly)</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="SimpleDiscordDotNet" Condition="Exists('$(SimpleDiscordDotNetAssembly)')">
+      <HintPath>$(SimpleDiscordDotNetAssembly)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- A build that is given only the contract DLL (the deep-review gate reads it from the official
+       Quasar image) has no SimpleDiscordDotNet.dll next to it. The official Quasar 1.8.15 contract
+       uses SimpleDiscordDotNet 1.12.0; restore that version for compile only, so the runtime still
+       uses the copy the Quasar worker ships. -->
+  <ItemGroup Condition="'$(QuasarPluginAbstractionsAssembly)' != '' and Exists('$(QuasarPluginAbstractionsAssembly)') and !Exists('$(SimpleDiscordDotNetAssembly)')">
+    <PackageReference Include="SimpleDiscordDotNet" Version="1.12.0" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup Condition="('$(QuasarPluginAbstractionsAssembly)' == '' or !Exists('$(QuasarPluginAbstractionsAssembly)')) and Exists('$(QuasarPluginAbstractionsProject)')">

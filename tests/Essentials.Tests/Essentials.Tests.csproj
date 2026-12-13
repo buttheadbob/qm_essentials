@@ -21,8 +21,7 @@
     <!-- The server plugin marks PluginSdk as host-provided, so the test output
          needs its own copy to load the server assembly. -->
     <Reference Include="PluginSdk">
-      <HintPath Condition="'$(TargetFramework)' == 'net48'">$(Magnetar)\Libraries\MagnetarLegacy\PluginSdk.dll</HintPath>
-      <HintPath Condition="'$(TargetFramework)' != 'net48'">$(Magnetar)\Libraries\MagnetarInterim\PluginSdk.dll</HintPath>
+      <HintPath>$(MagnetarBin)\PluginSdk.dll</HintPath>
       <Private>true</Private>
     </Reference>
     <!-- MyPromoteLevel and the game types the command attributes use. -->
@@ -44,6 +43,21 @@
     </Reference>
   </ItemGroup>
 
+  <!-- The tests use Quasar.Plugin.Abstractions directly. When a host supplies it as an assembly
+       (the deep-review gate), the worker's reference does not carry it transitively; the local
+       project-reference build does not need these. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' and '$(QuasarPluginAbstractionsAssembly)' != '' and Exists('$(QuasarPluginAbstractionsAssembly)')">
+    <Reference Include="Quasar.Plugin.Abstractions">
+      <HintPath>$(QuasarPluginAbstractionsAssembly)</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Quasar.Ui.Abstractions" Condition="Exists('$(QuasarUiAbstractionsAssembly)')">
+      <HintPath>$(QuasarUiAbstractionsAssembly)</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <PackageReference Include="SimpleDiscordDotNet" Version="1.12.0" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -61,6 +75,7 @@
     <Compile Remove="QuasarUiOperationTests.cs" />
     <Compile Remove="QuasarLogOperationTests.cs" />
     <Compile Remove="QuasarConfigApplyTests.cs" />
+    <Compile Remove="UiNavigationTests.cs" />
     <Compile Remove="EssentialsOutageLogTests.cs" />
     <Compile Remove="EssentialsLogFormatTests.cs" />
     <!-- The server's JSON writer (Newtonsoft) is not part of the net48 test output. -->

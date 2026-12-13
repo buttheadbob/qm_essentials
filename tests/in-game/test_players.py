@@ -9,9 +9,8 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import wait_until
 from session import distance
@@ -215,7 +214,7 @@ def test_setrank_refuses_numbers_outside_the_levels(game):
 
 def reserved(game) -> list[int]:
     text = game.server.dedicated_cfg.read_text(encoding="utf-8")
-    block = re.search(r"<Reserved>(.*?)</Reserved>", text, re.S)
+    block = re.search(r"<Reserved>(.*?)</Reserved>", text, re.DOTALL)
     return (
         [
             int(i)
@@ -289,7 +288,9 @@ def test_give_everyone(game):
     )
     for i, b in zip(ids, before):
         wait_until(
-            lambda: game.inventory(i).get("Ingot/Gold", 0) == b + 7, 10, "the gold"
+            lambda i=i, b=b: game.inventory(i).get("Ingot/Gold", 0) == b + 7,
+            10,
+            "the gold",
         )
 
 

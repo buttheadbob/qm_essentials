@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import re
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import confirm, wait_until
 from session import FRONT, offset, parse
@@ -102,7 +101,7 @@ def test_identity_clean_leaves_npcs_unless_asked(game):
     with_npcs = game.a.ess("identity clean 30 true")
     count = lambda text: int(
         re.search(r"remove (\d+) old", text).group(1)
-    )  # noqa: E731
+    )
     assert count(without) == 1
     assert count(with_npcs) > 1
 
@@ -196,7 +195,7 @@ def test_faction_info(game):
     ]
     everything = game.a.ess("faction info")
     assert "ETF - " in everything
-    assert re.search(r"^SPRT - .* - NPC$", everything, re.M), everything
+    assert re.search(r"^SPRT - .* - NPC$", everything, re.MULTILINE), everything
     assert game.a.ess("faction info NOPE") == "No matching factions found."
 
 

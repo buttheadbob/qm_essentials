@@ -4,9 +4,8 @@ Blocks of projections are left alone."""
 
 from __future__ import annotations
 
-import pytest
-
 import prefabs
+import pytest
 from conftest import wait_until
 
 # Far from the players: the turret is switched on by some tests
@@ -93,7 +92,7 @@ def test_off_and_on_by_subtype(game, plant):
     ],
 )
 def test_categories(game, plant, category, kinds):
-    g, other = plant
+    g, _other = plant
     count = len(kinds) + (1 if category == "Power" else 0)
     assert (
         game.a.ess(f"blocks off general {category}")
@@ -147,6 +146,6 @@ def test_remove_by_subtype(game, plant):
 
 
 def test_projected_blocks_are_not_switched(game, plant):
-    g, _ = plant
+    _g, _ = plant
     # Two real reactors; the projected one is not counted
     assert game.a.ess("blocks off type Reactor") == "Disabled 2 blocks of type Reactor."

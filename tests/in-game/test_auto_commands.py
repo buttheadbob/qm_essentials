@@ -11,7 +11,6 @@ import datetime
 import time
 
 import pytest
-
 from conftest import auto, step, wait_until
 
 

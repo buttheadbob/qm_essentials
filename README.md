@@ -12,10 +12,9 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
 - **Auto commands** — timed, scheduled and triggered server command sequences:
   restart/shutdown countdowns, cleanup passes, MOTD reminders, player votes, and
   shell-script hooks. Sim speed events (an auto command with the Simulation speed trigger,
-  optionally with hysteresis) have their own **Sim Speed** tab in the Quasar page, which edits
-  only the heuristic (threshold, duration, cooldown and hysteresis); the event's steps stay on
-  its Auto Commands card on the Config tab. See
-  [Docs/AutoCommands.md](Docs/AutoCommands.md).
+  optionally with hysteresis) also have a filtered **Sim speed** sub tab under
+  **Auto Commands** in the Quasar page, next to the full list on
+  **Auto Commands › Commands**. See [Docs/AutoCommands.md](Docs/AutoCommands.md).
 - **Server control** — save, reload config, restart and stop, with `!ess admin`
   chat commands and warning sequences.
 - **MOTD** — connect messages and a Steam-overlay URL, with first-time variants.
@@ -152,7 +151,7 @@ Builds deploy nothing by default. To copy the build into `<MagnetarData>/Local`,
 - `ServerPlugin` contains the Magnetar plugin entry point and feature code.
 - `Shared` contains common plugin code, configuration, logging, core helpers and Harmony patches.
 - `QuasarPlugin/Essentials.Quasar` is the Quasar worker adapter: companion channel, Discord commands and the authorized browser SDK operations.
-- `QuasarPlugin/Essentials.Quasar.Browser` is the Quasar 1.7 WebAssembly browser assembly holding the admin page.
+- `QuasarPlugin/Essentials.Quasar.Browser` is the Quasar WebAssembly browser assembly holding the admin page.
 - `Contracts/EssentialsQuasarUi.cs` holds the DTOs and operation names shared by those two assemblies.
 - `tests/Essentials.Tests` contains the C# unit tests; `tests/regions` the region tests; `tests/test_commands_doc.py` checks the generated command reference.
 - `Essentials.xml` is the MagnetarHub plugin registration template.
@@ -161,8 +160,8 @@ Builds deploy nothing by default. To copy the build into `<MagnetarData>/Local`,
 ## Unit tests
 
 The C# tests cover command paths, permission precedence, the permission guard through the
-host dispatcher, configuration validation, legacy config import, the scheduler, homes sync and
-the Quasar page's operations:
+host dispatcher, configuration validation, legacy config import and detection, the scheduler,
+homes sync, the Quasar page's layout and search, and the page's operations:
 
 ```powershell
 ./scripts/test.ps1          # Linux and macOS: ./scripts/test.sh
@@ -176,7 +175,7 @@ That builds the solution, runs the unit and region tests and the static checks. 
 - [Documentation index](Docs/README.md)
 - [Auto Commands](Docs/AutoCommands.md) — scheduled/triggered command sequences
 - [Chat Commands](Docs/Commands.md) — the full `!ess` command reference
-- [Migrating](Docs/Migration.md) — moving from Sens Essentials, the previous Essentials or Senxs Utilities
+- [Migrating](Docs/Migration.md) — moving from the main branch of Essentials
 
 ## Configuration
 
@@ -195,6 +194,18 @@ browser assembly (`Essentials.Quasar.Browser.dll`); the worker adapter keeps gam
 state, files, Discord and authorization, and exposes only the browser SDK
 operations the page needs. The page uses Quasar's own theme tokens, so it follows
 the palette the administrator sets in Quasar instead of shipping a theme of its own.
+
+The page opens on **Overview** and has nine tabs: **Overview**, **Auto Commands**,
+**Info Commands**, **Presets**, **Settings**, **Homes**, **Discord**, **Tools** and
+**Help**. **Auto Commands** holds Commands, Countdowns, Sim speed and Live status;
+**Presets** holds Cleanup and Blocks; **Homes** holds Players, Backup and Sync;
+**Discord** holds Handlers and Log buffer; **Tools** holds Console and Legacy
+import. **Settings** keeps the schema tabs in a rail grouped into Server (General,
+MOTD, Cleanup, PCU Tools, Ship Fixer, Admin Tools), Players (Homes, Permissions)
+and Integrations (Discord, Migration), plus Profiles. The search box at the top
+finds any setting or tool, and the save bar under an editing view shows whether
+the editor matches the server. Lists across the page use the same master-detail
+editor, with Add, Clone, drag-to-reorder and an Undo for a removed row.
 
 ## Compatibility
 

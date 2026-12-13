@@ -51,8 +51,8 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-from xml.sax.saxutils import escape
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 HOME = Path.home()
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -81,7 +81,7 @@ DIRECT_TRANSPORT_REPO = Path(
 
 sys.path.insert(0, str(REMOTE_REPO / "skills" / "se-remote"))
 
-from se_remote import RemoteAPI  # noqa: E402
+from se_remote import RemoteAPI
 
 # Each pytest-xdist worker runs a rig of its own, on a slot of its own
 WORKER = os.environ.get("PYTEST_XDIST_WORKER")
@@ -521,7 +521,7 @@ class Client:
         if self.pid():
             try:
                 self.api().exit_game(force=True)
-            except Exception:  # noqa: BLE001 -- not listening, or quit mid-reply
+            except Exception:  # noqa: BLE001, S110 -- not listening, or quit mid-reply
                 pass
             deadline = time.monotonic() + 20
             while self.pid() and time.monotonic() < deadline:
@@ -564,7 +564,7 @@ def wait_world(api: RemoteAPI, timeout: float = 900.0) -> None:
                 api.control_click(text="OK", screen=box["index"])
             if not boxes and api.get_state().get("ready"):
                 return
-        except Exception:  # noqa: BLE001 -- the API times out while a world loads
+        except Exception:  # noqa: BLE001, S110 -- the API times out while a world loads
             pass
     raise TimeoutError("The world did not become ready")
 
@@ -577,7 +577,7 @@ def ensure_character(api: RemoteAPI, timeout: float = 300.0) -> dict:
             character = api.get_character()
             if character.get("state") not in (None, "dead"):
                 return character
-        except Exception:  # noqa: BLE001 -- 503 without a character
+        except Exception:  # noqa: BLE001, S110 -- 503 without a character
             pass
         try:
             screens = api.list_screens()
@@ -591,9 +591,9 @@ def ensure_character(api: RemoteAPI, timeout: float = 300.0) -> dict:
                     try:
                         api.control_click(text=button, screen=medical)
                         break
-                    except Exception:  # noqa: BLE001 -- the other page of the screen
+                    except Exception:  # noqa: BLE001, S112 -- the other page of the screen
                         continue
-        except Exception:  # noqa: BLE001 -- slow while the world streams in
+        except Exception:  # noqa: BLE001, S110 -- slow while the world streams in
             pass
         time.sleep(3)
     raise TimeoutError("No live character")

@@ -6,7 +6,7 @@ console, and the Essentials page of Quasar in a headless browser (Playwright and
 the unit tests; it does not replace a look at the plugin on a test server.
 
 **Status: verified.** The full suite - the server operations and the browser layer - passes on
-the current branch (538 tests against Quasar 1.8.15 and Magnetar 2.4.3.16 in the last full run).
+the current branch (537 tests against Quasar 1.8.15 and Magnetar 2.4.3.16 in the last full run).
 A run leaves `artifacts/e2e` with the logs, screenshots and axe reports; the sections below
 explain what it covers and what stays manual.
 
@@ -72,6 +72,29 @@ A run builds the images (fetching the newest Quasar and Magnetar, see below), re
 Nothing is published to the host: the runner container shares the Quasar container's network and
 talks to it on its own loopback, where Quasar's trusted-network sign-in applies.
 
+## Live preview of the Essentials page
+
+To click through the page yourself, start Quasar from the same images and volumes without the test
+runner. `compose.preview.yaml` publishes Quasar's UI on the host's loopback, port **8090** by default
+(not 8080, so it does not collide with a Quasar installed on the same machine):
+
+```powershell
+./tests/docker/preview.ps1                   # rebuild from the working copy, prepare, start Quasar
+./tests/docker/preview.ps1 -Fresh            # the same with a fresh world and the default config
+./tests/docker/preview.ps1 -Port 8095        # another host port
+./tests/docker/preview.ps1 -Stop             # stop and remove the containers (the volumes stay)
+```
+
+```sh
+bash tests/docker/preview.sh [--port PORT] [--fresh] [--pull] [--stop]
+```
+
+Then open `http://127.0.0.1:8090/essentials-test`. Quasar runs in private LAN mode, so the browser's
+requests, which arrive through Docker's bridge, get the trusted-network session with no sign-in. The
+Dedicated Server needs a few minutes after the start before the page shows the server state. Run the
+script again after a change to rebuild and restart. A test run (`run.ps1`) stops the preview, and the
+preview stops a test run, because both use the same containers.
+
 ## Always the latest Quasar and Magnetar
 
 The suite is meant to find breakage against what is published now, so a run **always tests the newest
@@ -82,21 +105,24 @@ Quasar and Magnetar**, whatever you have installed locally:
   so the tags are fetched on every run (a local image that was never pulled does not hide a newer one);
 - the Essentials Quasar plugin is compiled against the **Quasar source**, not against a DLL of the
   image: the Dockerfile has a build stage that does `git clone --depth 1
-  https://github.com/CometWorks/quasar` (branch or tag `QUASAR_REF`, `main` by default) and builds
-  the plugin with the `QuasarPluginAbstractionsProject` and `QuasarUiAbstractionsProject`
-  MSBuild properties pointing at those projects in that clone, so it always compiles
-  against the current contract.
+  https://github.com/CometWorks/quasar` and builds the plugin with the
+  `QuasarPluginAbstractionsProject` and `QuasarUiAbstractionsProject` MSBuild properties pointing
+  at those projects in that clone, so it always compiles against the contract. `QUASAR_REF`
+  defaults to `auto`, which takes the tag `v<version>` of the Quasar image (read from its
+  `release.json`), so the plugin is built against the libraries the running Quasar ships; a
+  missing tag falls back to `main`, and `QUASAR_REF=main` compiles against the newest source.
+  `QUASAR_FROM=local` (`-QuasarSource` / `QUASAR_SOURCE`) uses a local checkout for both the
+  contract and the running Quasar instead.
   **The first run, and every run that pulls, clones from GitHub.** The run scripts pass a new
   `SOURCE_STAMP` each time so Docker does not reuse an old clone;
 - Magnetar's `PluginSdk.dll` comes from the Magnetar image's install tree
   (`/opt/magnetar/Libraries/MagnetarInterim`), so Magnetar's source is not needed; Magnetar compiles
   the Essentials and helper sources itself when the server starts;
 - the Quasar version that the plugin's manifest asks for (`quasar-plugin.json`: `quasarVersion`,
-  `>=1.8.15`) is checked against the image's version when the image ships
-  `/opt/quasar/Quasar.deps.json`. The build stops with `the Quasar image is X but Essentials
-  needs Quasar >= Y` when the image is older; when the file is missing, the build prints a warning
-  and skips the check (the current 1.8.15 image does). A source version that differs from the
-  image's only produces a warning;
+  `>=1.8.15`) is checked against the image's version in `/opt/quasar/release.json`. The build
+  stops with `the Quasar image is X but Essentials needs Quasar >= Y` when the image is older;
+  when the file is missing, the build prints a warning and skips the check. A source version that
+  differs from the image's only produces a warning;
 - the code under test is **your working copy**: the Essentials sources (`ServerPlugin`, `Shared`,
   `QuasarPlugin`, `Contracts`) and the helper are copied into the image from the checkout. Only the
   dependencies are fetched fresh.
@@ -263,7 +289,8 @@ pytest` ignores `tests/e2e` (and so the browser tests).
 | `test_10_permissions.py` | made-up callers at promote levels None, Moderator, Admin against a few commands; refusals reply `You do not have permission to use that command.` |
 
 The module docstring of each file lists what it leaves out (`Not covered: ...`). The helper also has
-a `!e2e safezone` creator and `!e2e dump safezones`; no voxel helper exists.
+a `!e2e safezone` creator and `!e2e dump safezones`; no voxel helper exists. The Legacy import
+tests write and inspect a main-branch config with `!e2e legacy write` and `!e2e legacy status`.
 
 ### The browser tests of the Essentials page (`tests/e2e/ui`)
 
@@ -281,16 +308,16 @@ injected. A failed test leaves `failed.png`.
 
 | Test file | Covers |
 |---|---|
-| `test_ui_01_page.py` | boot with no console error and no failed request; the summary cards and the server menu; for every tab: a screenshot at 1920x1080, 1366x768 and 390x844, the axe report (tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`, `best-practice`) and no horizontal scroll at 390 px |
-| `test_ui_02_config.py` | the config editor: search, section links, unsaved state, Reset, Apply of a number, a switch and a choice, refusal of an invalid value, Validate, the discard dialog |
-| `test_ui_03_profiles.py` | profiles: save, overwrite dialog, load (with the discard dialog), the assignment checkbox, delete and its dialog |
-| `test_ui_04_automation.py` | the auto command editor (command and nested steps, a clone that starts disabled, a Sim Speed clone that keeps its trigger), the Automation tab's snapshot, filter and empty state, a text setting |
-| `test_ui_05_presets.py` | block and cleanup presets, including Clone with nested items/targets and Clone from the keyboard, checked with `!ess admin presets` |
-| `test_ui_06_permissions_discord.py` | the permission switch and the three rule editors (a rule is enforced for a made-up caller), the Discord relay settings and a channel entry |
-| `test_ui_07_homes.py` | the Homes tab: load, delete (dialog), delete all, back up, restore (dialog), copy, the central sync card |
-| `test_ui_08_other_tabs.py` | Logs (drain), Migration (find, check, import of a file that does not exist), Commands (list, filter, Use, Run, history, Enter), Status |
+| `test_ui_01_page.py` | boot with no console error and no failed request; the clickable summary cards and the server menu; for every top tab: a screenshot at 1920x1080, 1366x768 and 390x844, the axe report (tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`, `best-practice`) and no horizontal scroll at 390 px |
+| `test_ui_02_config.py` | Settings: the global search, the rail groups, unsaved state in the save bar and the Settings badge, Reset, Apply of a number, a switch and a choice, refusal of an invalid value, Validate on Overview, the refresh-server discard dialog |
+| `test_ui_03_profiles.py` | Settings › Profiles: save, overwrite dialog, load (with the discard dialog), the assignment checkbox, delete and its dialog |
+| `test_ui_04_automation.py` | Auto Commands › Commands: the auto command editor (command and nested steps, a clone that starts disabled, a Sim Speed clone that keeps its trigger); Live status: snapshot, filter and empty state; a text setting under Countdowns |
+| `test_ui_05_presets.py` | Presets › Blocks and Cleanup, including Clone with nested items/targets and Clone from the keyboard, checked with `!ess admin presets` |
+| `test_ui_06_permissions_discord.py` | Settings › Permissions: the switch and the three rule editors (a rule is enforced for a made-up caller); Settings › Discord: the relay settings and a channel entry |
+| `test_ui_07_homes.py` | Homes › Players (load, delete with a dialog, delete all, copy), Backup (back up and restore with a dialog) and Sync (the central homes card) |
+| `test_ui_08_other_tabs.py` | Discord › Log buffer (drain), Tools › Legacy import (find, check, import of a file that does not exist; an uploaded config checked and imported in memory; a server-path config checked, imported and archived), Tools › Console (list, filter, Use, Run, history, Enter), Overview |
 | `test_ui_09_keyboard.py` | Tab order, visible focus, Enter and Space on tabs, the server menu, the confirm dialog's focus handling |
-| `test_ui_10_sim_speed.py` | the Sim Speed tab: the note, Add with the defaults, every heuristic field, Apply and the stored values, Clone, the shared entries with the Auto Commands list, refused values, keyboard use, axe, phone width |
+| `test_ui_10_sim_speed.py` | Auto Commands › Sim speed: the note, Add with the defaults, every field, Apply and the stored values, Clone, the shared list behind Commands, refused values, keyboard use, axe, phone width |
 
 Axe runs on every tab and on every dialog and state the tests open, scoped to the page's own root
 element (`.ess-app`), not to Quasar's dashboard around it. A violation fails the test with the rule
@@ -322,10 +349,13 @@ These need a caller's own character, which this suite does not create:
   render after the server state arrived). One server means the page selects it by itself.
 - **Dashboard dialogs.** The setup is already complete; the fixture still dismisses a consent or
   notice overlay (Close, Cancel, Dismiss, Skip, Not now, Later or Got it) if one appears.
-- **Selectors.** Tabs are `#ess-tab-<name>`, options are found by `#ess-opt-<OptionName>` (the
-  property name of `PluginConfig`), list entries by `.ess-list-item` / `.ess-list-table-row` and
-  their controls by their `aria-label`, the member's caption split into words (`ChannelId` is
-  `Channel Id`). Enum captions are those of the `EnumCaption` attributes.
+- **Selectors.** Top tabs are `#ess-tab-<name>`, sub tabs `#ess-sub-<tab>-<sub>` and Settings
+  groups `#ess-group-<schemaTabId>` (or `#ess-group-profiles`); the current one has
+  `aria-current=page`. Options are found by `#ess-opt-<OptionName>` (the property name of
+  `PluginConfig`); the helper opens the option's view through the global search first. List
+  entries are `.ess-split-item` rows (master-detail) or `.ess-list-table-row` rows (tables), and
+  their controls are found by `aria-label`, the member's caption split into words (`ChannelId`
+  is `Channel Id`). Enum captions are those of the `EnumCaption` attributes.
 - **Values.** How `state.read` writes enums (the name or the number) is not fixed: the tests
   accept both. The `Presets: ...` and `Game role '...': deny '...' [Both]` console lines are those
   that the operations suite already asserts.

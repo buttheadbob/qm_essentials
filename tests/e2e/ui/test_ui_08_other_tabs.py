@@ -1,21 +1,23 @@
 # Copyright (c) 2021
 # SPDX-License-Identifier: MIT
-"""The Logs, Migration, Commands and Status tabs.
+"""The Discord, Tools and Overview tabs.
 
 Covered: draining the log buffer (and the disabled Post and Copy buttons while
 nothing is drained), finding legacy configs, checking and importing a path that
 does not exist (the server refuses and keeps its config; the import dialog is
 cancelled once and confirmed once), the command list against ``commands.list``,
 its filter, Use, running a command (the button, a history chip and the Enter
-key) against the server's reply, the Status cards against ``state.read``, the
-Copy buttons (the clipboard is read back), and axe on each state.
+key) against the server's reply, the Overview summary and details against
+``state.read``, the Copy buttons (the clipboard is read back), and axe on each
+state.
 
-Not covered: posting drained entries to Discord (needs a bot and a channel) and
-importing a real legacy config (the image holds none).
+Not covered: posting drained entries to Discord (needs a bot and a channel).
 """
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -57,7 +59,7 @@ def command_input(ui: EssentialsUi) -> Locator:
 
 def test_logs_drain_reports_what_the_server_had(ui: EssentialsUi) -> None:
     """Drain reports its result; Post and Copy wait for entries."""
-    ui.select_tab("Logs")
+    ui.select_tab("Discord", "Log buffer")
     expect(
         button(ui.page, "Post to Discord").is_disabled(),
         "Post is enabled with no entries",
@@ -75,15 +77,16 @@ def test_migration_finds_nothing_and_refuses_a_missing_file(
     ui: EssentialsUi, world: World, default_config: dict[str, object]
 ) -> None:
     """Check and Import of a missing file fail; the config stays as it was."""
-    ui.select_tab("Migration")
+    ui.select_tab("Tools", "Legacy import")
     ui.allow_refusals()
     ui.dismiss_alerts()
+    ui.page.locator(".ess-server-path summary").click()
     button(ui.page, "Find legacy configs").click()
     ui.idle()
     expect_equal(ui.error_text(), "", "error after Find legacy configs")
     ui.check_axe("migration-sources")
 
-    box = ui.page.get_by_placeholder("Path to the legacy config")
+    box = ui.page.get_by_placeholder("For example /data/Instance/Essentials.cfg")
     box.fill(MISSING_CONFIG)
     box.press("Tab")
     button(ui.page, "Check").click()
@@ -118,12 +121,78 @@ def test_migration_finds_nothing_and_refuses_a_missing_file(
     )
 
 
+def test_a_server_path_config_is_checked_imported_and_archived(
+    ui: EssentialsUi, world: World, default_config: dict[str, object]
+) -> None:
+    """The legacy file on the server is checked, imported, and archived."""
+    ui.select_tab("Tools", "Legacy import")
+    world.ess("!e2e legacy write ui-path-import")
+    ui.dismiss_alerts()
+    ui.page.locator(".ess-server-path summary").click()
+    button(ui.page, "Find legacy configs").click()
+    source = ui.page.locator(".ess-source-card", has_text="Essentials.cfg").first
+    source.wait_for()
+    button(source, "Use").click()
+    ui.dismiss_alerts()
+    button(ui.page, "Check").click()
+    ui.page.locator(".ess-subhead", has_text="Import report").wait_for()
+    expect_in("Essentials config", ui.panel.inner_text(), "the check report")
+    expect_equal(config_entry(world, "Motd"), default_config["Motd"], "Motd after Check")
+
+    ui.dismiss_alerts()
+    button(ui.page, "Import").click()
+    ui.wait_dialog("Import legacy config")
+    ui.confirm_dialog("Import config")
+    ui.wait_notice("Import complete")
+    expect_equal(config_entry(world, "Motd"), "ui-path-import", "Motd after Import")
+
+    raw = world.ess_text("!e2e legacy status")
+    status = json.loads(raw.strip().splitlines()[-1])
+    expect(status.get("legacyExists") is False, f"the legacy file was not archived: {status}")
+    expect(
+        any(str(name).endswith("Essentials.cfg") for name in status.get("archived", [])),
+        f"no archived copy: {status}",
+    )
+
+
+def test_an_uploaded_config_is_checked_and_imported(
+    ui: EssentialsUi,
+    world: World,
+    default_config: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    """A config uploaded from the admin's computer is checked, then imported in memory."""
+    ui.select_tab("Tools", "Legacy import")
+    path = tmp_path / "Essentials.cfg"
+    path.write_text(
+        "<PluginConfig><Motd>Imported greeting</Motd></PluginConfig>", encoding="utf-8"
+    )
+    ui.page.get_by_label("Choose a legacy config file").set_input_files(str(path))
+    ui.page.locator(".ess-dropzone", has_text="Essentials.cfg").wait_for()
+    ui.dismiss_alerts()
+    button(ui.page, "Check").click()
+    ui.page.locator(".ess-subhead", has_text="Import report").wait_for()
+    expect_in("Essentials config", ui.panel.inner_text(), "the check report")
+    expect_equal(
+        config_entry(world, "Motd"), default_config["Motd"], "Motd after Check"
+    )
+
+    ui.dismiss_alerts()
+    button(ui.page, "Import").click()
+    ui.wait_dialog("Import legacy config")
+    ui.confirm_dialog("Import config")
+    ui.wait_notice("Import complete")
+    expect_equal(
+        config_entry(world, "Motd"), "Imported greeting", "Motd after Import"
+    )
+
+
 def test_commands_tab_lists_filters_and_runs_commands(
     ui: EssentialsUi, world: World
 ) -> None:
     """The list matches ``commands.list``; Use, Run, history and Enter work."""
     rows = listed_commands(world)
-    ui.select_tab("Commands")
+    ui.select_tab("Tools", "Console")
     cards = ui.page.locator(".ess-command-card")
     cards.nth(0).wait_for()
     expect_equal(cards.count(), len(rows), "registered commands on the page")
@@ -162,22 +231,22 @@ def test_commands_tab_lists_filters_and_runs_commands(
     expect_in("Command permissions are", str(ui.page.evaluate(CLIPBOARD)), "clipboard")
 
 
-def test_status_tab_shows_what_the_server_reports(
+def test_overview_shows_what_the_server_reports(
     ui: EssentialsUi, world: World
 ) -> None:
-    """The Status cards equal ``state.read``; Copy fills the clipboard."""
+    """The Overview summary and details equal ``state.read``; Copy fills the clipboard."""
     status = as_dict(world.state().get("status"), "status")
-    ui.select_tab("Status")
+    ui.select_tab("Overview")
     cards = ui.page.locator(".ess-kv")
     cards.nth(0).wait_for()
-    text = ui.panel.inner_text()
-    expect_in(as_str(status.get("sessionName"), "sessionName"), text, "session name")
-    expect_in(f"v{as_str(status.get('version'), 'version')}", text, "version")
+    summary = ui.panel.locator(".ess-summary").inner_text()
+    expect_in(as_str(status.get("sessionName"), "sessionName"), summary, "session name")
+    expect_in(f"v{as_str(status.get('version'), 'version')}", summary, "version")
     config_path = as_str(status.get("configPath"), "configPath")
     expect_equal(
         ui.panel.locator(".ess-copy-row code").inner_text(), config_path, "config path"
     )
-    ui.check_axe("status")
+    ui.check_axe("overview")
     ui.dismiss_alerts()
     ui.page.get_by_role("button", name="Copy config path").click()
     ui.wait_notice("Copied config path.")

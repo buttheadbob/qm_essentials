@@ -76,7 +76,7 @@ public sealed class QuasarEssentialsPlugin : IQuasarPlugin
 
     public IEnumerable<Assembly> GetRazorAssemblies()
     {
-        // Quasar 1.7 loads this separate assembly into its browser dashboard and
+        // Quasar 1.8 loads this separate assembly into its browser dashboard and
         // verifies it against the browserAssembly declared in quasar-plugin.json.
         yield return typeof(EssentialsPage).Assembly;
     }

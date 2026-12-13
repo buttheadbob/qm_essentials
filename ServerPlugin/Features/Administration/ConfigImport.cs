@@ -21,11 +21,8 @@ using static ServerPlugin.InvariantText;
 namespace ServerPlugin.Features.Administration;
 
 /// <summary>
-/// Imports a legacy Essentials config into the current model. The qm Essentials
-/// file deserializes directly; the Sens Essentials and Torch files are mapped by
-/// element name, with explicit handling for auto commands, info commands,
-/// permissions and Discord log handlers. Anything not understood is reported,
-/// never dropped silently.
+/// Imports the config of the main branch of Essentials (UserData\Essentials.cfg, a serialized
+/// <see cref="PluginConfig"/>) into the current model. Any other file is refused with an error.
 /// </summary>
 public static class ConfigImporter
 {
@@ -79,75 +76,31 @@ public static class ConfigImporter
             lines.Count.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Legacy files that exist on this server, in the order they are preferred.</summary>
+    /// <summary>The root element of a config saved by the main branch of Essentials.</summary>
+    private const string MainBranchRoot = "PluginConfig";
+
+    /// <summary>The legacy config on this server: the main-branch Essentials.cfg, when it exists.</summary>
     public static List<string> FindLegacySources()
     {
         List<string> found = new List<string>();
-        foreach (
-            string path in new[]
-            {
-                PluginPaths.LegacySensEssentials,
-                PluginPaths.LegacyQmEssentials,
-                PluginPaths.LegacySensEssentialsTorchCopy,
-                PluginPaths.LegacySenxsUtilities,
-            }
-        )
-        {
-            if (File.Exists(path) && !found.Contains(path))
-                found.Add(path);
-        }
-
+        if (File.Exists(PluginPaths.LegacyQmEssentials))
+            found.Add(PluginPaths.LegacyQmEssentials);
         return found;
     }
 
     /// <summary>
-    /// The configs that make up a whole Essentials setup. Senxs Utilities is not one of them:
-    /// it only adds Discord log handlers and suit refill, so it is merged after the base.
-    /// </summary>
-    private static List<string> BaseSources()
-    {
-        List<string> bases = new List<string>();
-        foreach (string path in FindLegacySources())
-        {
-            if (DetectKind(path) != SourceKind.Senxs)
-                bases.Add(path);
-        }
-
-        return bases;
-    }
-
-    /// <summary>
-    /// First-run import. Runs only when the new config does not exist yet. With
-    /// one legacy source it imports automatically; with several it refuses to
-    /// guess and leaves them for "!ess admin importconfig".
+    /// First-run import. Runs only when the new config does not exist yet and the main-branch
+    /// Essentials.cfg is there. A file that cannot be imported is kept and logged.
     /// </summary>
     public static bool TryAutoImport(IPluginLogger log)
     {
         if (File.Exists(PluginPaths.ConfigFile))
             return false;
 
-        List<string> bases = BaseSources();
-        if (bases.Count > 1)
-        {
-            log.Warning(
-                "Several legacy Essentials configs were found; not importing automatically. "
-                    + "Use !ess admin importconfig check/apply <path>. Files: {0}",
-                string.Join(", ", bases)
-            );
-            return false;
-        }
-
-        // The base config first, then Senxs Utilities merged into it.
-        List<string> order = new List<string>(bases);
-        foreach (string path in FindLegacySources())
-        {
-            if (DetectKind(path) == SourceKind.Senxs)
-                order.Add(path);
-        }
-
         bool imported = false;
-        foreach (string source in order)
+        foreach (string source in FindLegacySources())
         {
+            log.Info("Found legacy config {0}.", source);
             ImportReport report = Apply(source, log, archive: true);
             if (report.HasErrors)
             {
@@ -166,22 +119,62 @@ public static class ConfigImporter
         return imported;
     }
 
-    /// <summary>Dry run: report what would be imported, without changing anything.</summary>
-    public static ImportReport Check(string path, IPluginLogger log) =>
-        Convert(path, StartingConfig(path), log, archive: false);
+    /// <summary>The largest legacy config that is read, from disk or from an upload.</summary>
+    public const int MaximumSourceBytes = 4 * 1024 * 1024;
 
-    /// <summary>Converts a legacy file into the given config without saving; tests drive merges with it.</summary>
-    internal static ImportReport ImportInto(string path, PluginConfig target, IPluginLogger log) =>
-        Convert(path, target, log, archive: false);
+    /// <summary>Dry run: report what would be imported, without changing anything.</summary>
+    public static ImportReport Check(string path, IPluginLogger log)
+    {
+        ImportReport report = Read(path, log, out XDocument document);
+        return document == null ? report : Convert(document, new PluginConfig(), report, log);
+    }
 
     /// <summary>
-    /// Imports into <paramref name="target"/>, saves it to the new config path,
-    /// reloads it to verify, then archives or deletes the legacy file.
+    /// Dry run of a config held in memory, such as one uploaded from the admin's computer on the
+    /// Quasar page. <paramref name="name"/> only names it in the report.
+    /// </summary>
+    public static ImportReport Check(string name, byte[] content, IPluginLogger log)
+    {
+        ImportReport report = Read(name, content, log, out XDocument document);
+        return document == null ? report : Convert(document, new PluginConfig(), report, log);
+    }
+
+    /// <summary>Converts a legacy file into the given config without saving; tests use it.</summary>
+    internal static ImportReport ImportInto(string path, PluginConfig target, IPluginLogger log)
+    {
+        ImportReport report = Read(path, log, out XDocument document);
+        return document == null ? report : Convert(document, target, report, log);
+    }
+
+    /// <summary>
+    /// Imports the file, saves the result to the new config path, reloads it to verify,
+    /// then archives or deletes the legacy file.
     /// </summary>
     public static ImportReport Apply(string path, IPluginLogger log, bool archive)
     {
-        PluginConfig target = StartingConfig(path);
-        ImportReport report = Convert(path, target, log, archive);
+        ImportReport report = Read(path, log, out XDocument document);
+        return document == null ? report : Apply(document, report, log, archive ? path : null);
+    }
+
+    /// <summary>
+    /// Imports a config held in memory, such as one uploaded from the admin's computer. The
+    /// upload itself is never written to disk; only the new config and its report are saved.
+    /// </summary>
+    public static ImportReport Apply(string name, byte[] content, IPluginLogger log)
+    {
+        ImportReport report = Read(name, content, log, out XDocument document);
+        return document == null ? report : Apply(document, report, log, archivePath: null);
+    }
+
+    private static ImportReport Apply(
+        XDocument document,
+        ImportReport report,
+        IPluginLogger log,
+        string archivePath
+    )
+    {
+        PluginConfig target = new PluginConfig();
+        Convert(document, target, report, log);
 
         if (report.HasErrors)
             return report;
@@ -193,8 +186,6 @@ public static class ConfigImporter
             if (reloaded == null)
                 throw new InvalidOperationException("The saved config could not be read back.");
 
-            WriteTextAtomically(PluginPaths.ImportReportFile, report.ToText());
-
             // The running plugin holds its own copy and would overwrite the
             // imported file at its next save, so apply the imported values now.
             if (Plugin.Instance?.PluginConfig is PluginConfig live)
@@ -202,9 +193,6 @@ public static class ConfigImporter
                 CopyProperties(reloaded, live);
                 Plugin.Instance.SaveConfigNow();
             }
-
-            if (archive)
-                Archive(path, log);
         }
         catch (Exception e)
         {
@@ -212,1058 +200,166 @@ public static class ConfigImporter
             log.Error(e, "Failed to save or verify the imported config");
         }
 
-        return report;
-    }
-
-    private static ImportReport Convert(
-        string path,
-        PluginConfig target,
-        IPluginLogger log,
-        bool archive
-    )
-    {
-        ImportReport report = new ImportReport { Source = path };
-
-        if (!File.Exists(path))
+        // The import is already live at this point. A file that cannot be archived is
+        // kept and reported as a warning, not as a failed import: the admin would
+        // otherwise retry an import that already happened.
+        if (!report.HasErrors && archivePath != null)
         {
-            report.Errors.Add($"File not found: {path}");
-            return report;
+            try
+            {
+                Archive(archivePath, log);
+            }
+            catch (Exception e)
+            {
+                report.Warnings.Add(
+                    "The imported values are live, but the legacy file could not be archived: "
+                        + $"{e.Message}. It was kept at {archivePath}."
+                );
+                log.Warning(e, "Could not archive the imported legacy config {0}", archivePath);
+            }
         }
 
-        XDocument document;
         try
         {
-            document = SafeXml.Load(path);
+            WriteTextAtomically(PluginPaths.ImportReportFile, report.ToText());
         }
         catch (Exception e)
         {
-            log.Warning(e, "Could not read the legacy config XML {0}", path);
+            report.Warnings.Add($"The import report could not be saved: {e.Message}");
+            log.Warning(e, "Could not save the import report");
+        }
+
+        return report;
+    }
+
+    /// <summary>Reads a legacy file on this server; <paramref name="document"/> is null on an error.</summary>
+    private static ImportReport Read(string path, IPluginLogger log, out XDocument document)
+    {
+        document = null;
+        if (!File.Exists(path))
+        {
+            ImportReport missing = new ImportReport { Source = path };
+            missing.Errors.Add(
+                $"File not found on the game server: {path}. The path is read on the server; "
+                    + "to import a file from your own computer, drop or pick it on the Legacy import page."
+            );
+            return missing;
+        }
+
+        byte[] content;
+        try
+        {
+            // Check the size before reading, so a huge file is refused without allocating it.
+            if (new FileInfo(path).Length > MaximumSourceBytes)
+            {
+                ImportReport tooLarge = new ImportReport { Source = path };
+                tooLarge.Errors.Add(
+                    Inv($"The file is larger than {MaximumSourceBytes / (1024 * 1024)} MB; it is not an Essentials config.")
+                );
+                return tooLarge;
+            }
+
+            content = File.ReadAllBytes(path);
+        }
+        catch (Exception e)
+        {
+            log.Warning(e, "Could not read the legacy config {0}", path);
+            ImportReport unreadable = new ImportReport { Source = path };
+            unreadable.Errors.Add($"Could not read the file: {e.Message}");
+            return unreadable;
+        }
+
+        return Read(path, content, log, out document);
+    }
+
+    /// <summary>Parses a legacy config held in memory; <paramref name="document"/> is null on an error.</summary>
+    private static ImportReport Read(
+        string name,
+        byte[] content,
+        IPluginLogger log,
+        out XDocument document
+    )
+    {
+        document = null;
+        ImportReport report = new ImportReport
+        {
+            Source = string.IsNullOrWhiteSpace(name) ? "uploaded file" : name,
+        };
+
+        if (content == null || content.Length == 0)
+        {
+            report.Errors.Add("The file is empty.");
+            return report;
+        }
+
+        if (content.Length > MaximumSourceBytes)
+        {
+            report.Errors.Add(
+                Inv($"The file is larger than {MaximumSourceBytes / (1024 * 1024)} MB; it is not an Essentials config.")
+            );
+            return report;
+        }
+
+        XDocument loaded;
+        try
+        {
+            loaded = SafeXml.Load(content);
+        }
+        catch (Exception e)
+        {
+            log.Warning(e, "Could not read the legacy config XML {0}", report.Source);
             report.Errors.Add($"Could not read the XML: {e.Message}");
             return report;
         }
 
-        if (document.Root == null)
+        if (loaded.Root == null)
         {
             report.Errors.Add("The file has no root element.");
             return report;
         }
 
-        switch (KindOf(document.Root))
-        {
-            case SourceKind.Qm:
-                ImportQm(path, target, report, log);
-                break;
-            case SourceKind.Senxs:
-                ImportSenxs(document.Root, target, report);
-                break;
-            default:
-                ImportSensEssentials(document.Root, target, report);
-                break;
-        }
-
+        document = loaded;
         return report;
     }
 
-    private enum SourceKind
-    {
-        Unknown,
-        Qm,
-        Sens,
-        Senxs,
-    }
-
-    private static SourceKind KindOf(XElement root)
-    {
-        string name = root.Name.LocalName;
-        if (name == "PluginConfig")
-            return SourceKind.Qm;
-
-        // Senxs Utilities saves its S_Config; the log handler list and master switch identify it.
-        if (
-            name == "S_Config"
-            || (root.Element("LogHandlers") != null && root.Element("MasterSwitch") != null)
-        )
-            return SourceKind.Senxs;
-
-        return SourceKind.Sens;
-    }
-
-    private static SourceKind DetectKind(string path)
-    {
-        try
-        {
-            XElement root = SafeXml.Load(path).Root;
-            return root == null ? SourceKind.Unknown : KindOf(root);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Instance?.Log.Debug(ex, "Could not read {0} to detect its kind", path);
-            return SourceKind.Unknown;
-        }
-    }
-
-    /// <summary>
-    /// A whole config starts from the defaults. Senxs Utilities adds to the config that is
-    /// there, so it starts from the live config, or the saved one, and keeps everything else.
-    /// </summary>
-    private static PluginConfig StartingConfig(string path)
-    {
-        if (DetectKind(path) != SourceKind.Senxs)
-            return new PluginConfig();
-
-        try
-        {
-            XmlSerializer serializer = new XmlSerializer(typeof(PluginConfig));
-            if (Plugin.Instance?.PluginConfig is PluginConfig live)
-            {
-                using (StringWriter writer = new StringWriter(CultureInfo.InvariantCulture))
-                {
-                    serializer.Serialize(writer, live);
-                    XmlReaderSettings settings = new XmlReaderSettings
-                    {
-                        DtdProcessing = DtdProcessing.Prohibit,
-                        XmlResolver = null,
-                    };
-                    using (StringReader text = new StringReader(writer.ToString()))
-                    using (XmlReader reader = XmlReader.Create(text, settings))
-                        return (PluginConfig)serializer.Deserialize(reader);
-                }
-            }
-
-            if (File.Exists(PluginPaths.ConfigFile))
-                return LoadConfig() ?? new PluginConfig();
-        }
-        catch (Exception ex)
-        {
-            // An unreadable current config falls back to the defaults, as for any other source.
-            Plugin.Instance?.Log.Warning(ex, "The current config could not be read for the import");
-        }
-
-        return new PluginConfig();
-    }
-
-    private static void ImportSenxs(XElement root, PluginConfig target, ImportReport report)
-    {
-        // The old plugin had a master switch that turned every feature off.
-        bool master = SenxsBool(root, "MasterSwitch", true);
-
-        target.DiscordLoggingEnabled = master && SenxsBool(root, "Log2Discord", true);
-        report.Imported.Add($"Log2Discord -> DiscordLoggingEnabled = {target.DiscordLoggingEnabled}");
-
-        // Sens Essentials reads a file without AdminToolsEnable as off, so this does too.
-        target.SuitRefillEnabled = master && SenxsBool(root, "AdminToolsEnable", false);
-        target.SuitRefillAdmins = target.SuitRefillEnabled;
-        target.SuitRefillEveryone = SenxsBool(root, "IsLobby", false);
-        target.SuitRefillOxygen = SenxsBool(root, "AdminRefillOxygen", true);
-        target.SuitRefillHydrogen = SenxsBool(root, "AdminRefillHydrogen", true);
-        target.SuitRefillEnergy = SenxsBool(root, "AdminRefillEnergy", true);
-        target.SuitRefillHealth = SenxsBool(root, "AdminRefillHealth", true);
-        target.SuitRefillFood = SenxsBool(root, "AdminRefillFood", true);
-        target.SuitRefillRadiationImmunity = SenxsBool(root, "AdminResetRadiationImmunity", true);
-        target.SuitResetRadiation = SenxsBool(root, "AdminResetRadiation", true);
-        report.Imported.Add($"Suit refill settings (enabled = {target.SuitRefillEnabled})");
-
-        // The old limit was messages per second; the new one is seconds between messages.
-        report.Skipped.Add(
-            Inv(
-                $"Log2DiscordRateLimitPerSecond: the new limit is seconds between messages, kept at {target.DiscordLogRateLimitSeconds}"
-            )
-        );
-        target.DiscordStackTraceInlineLimit = Math.Min(Math.Max(SenxsInt(root, "Log2DiscordStackTraceEmbedLimit", 2000), 0), 2500);
-        report.Imported.Add(Inv($"Log2DiscordStackTraceEmbedLimit -> DiscordStackTraceInlineLimit = {target.DiscordStackTraceInlineLimit}"));
-
-        List<DiscordLogHandlerConfig> handlers = new List<DiscordLogHandlerConfig>(
-            target.DiscordLogHandlers ?? new List<DiscordLogHandlerConfig>()
-        );
-        int added = 0;
-        XElement list = SenxsChild(root, "LogHandlers");
-        foreach (XElement handler in list?.Elements() ?? Enumerable.Empty<XElement>())
-        {
-            string name = SenxsText(handler, "Name");
-            if (
-                name.Length > 0
-                && handlers.Exists(h => string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase))
-            )
-            {
-                report.Skipped.Add($"Log handler '{name}': a handler with this name already exists");
-                continue;
-            }
-
-            if (SenxsText(handler, "DiscordWebHook").Length > 0)
-                report.Skipped.Add(
-                    $"Log handler '{name}': the webhook URL is not imported; webhooks are not supported"
-                );
-
-            handlers.Add(
-                new DiscordLogHandlerConfig
-                {
-                    Name = name,
-                    // A handler needs a channel before it can be switched on.
-                    ChannelId = "",
-                    Enabled = false,
-                    MinLevel = Level(SenxsInt(handler, "MinLogLevel", 0)),
-                    MaxLevel = Level(SenxsInt(handler, "MaxLogLevel", 5)),
-                    LoggerNames = SenxsList(handler, "LogNames"),
-                    IgnoredLoggerNames = SenxsList(handler, "LogNames_Ignore"),
-                    RolePings = SenxsList(handler, "RolesToPing"),
-                    UserPings = SenxsList(handler, "MembersToPing"),
-                    OnlyWhenServerOnline = SenxsBool(handler, "OnlyWhenServerOnline", false),
-                    IncludeStackTrace = true,
-                }
-            );
-            added++;
-        }
-
-        target.DiscordLogHandlers = handlers;
-        if (added > 0)
-        {
-            report.Imported.Add(
-                Inv($"LogHandlers ({added} handler(s), switched off: set each ChannelId in the UI, then enable it)")
-            );
-        }
-
-        report.Imported.Add("Remove the Senxs Utilities plugin, otherwise log entries are posted twice.");
-    }
-
-    private static DiscordLogLevel Level(int ordinal) =>
-        (DiscordLogLevel)Math.Min(Math.Max(ordinal, 0), (int)DiscordLogLevel.Fatal);
-
-    private static XElement SenxsChild(XElement parent, string name) =>
-        parent.Elements().FirstOrDefault(e => e.Name.LocalName == name);
-
-    private static string SenxsText(XElement parent, string name) =>
-        SenxsChild(parent, name)?.Value.Trim() ?? "";
-
-    private static bool SenxsBool(XElement parent, string name, bool fallback) =>
-        bool.TryParse(SenxsText(parent, name), out bool value) ? value : fallback;
-
-    private static int SenxsInt(XElement parent, string name, int fallback) =>
-        int.TryParse(SenxsText(parent, name), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
-            ? value
-            : fallback;
-
-    // Lists were saved as one element per value, for example <LogNames><string>Torch</string></LogNames>.
-    private static string SenxsList(XElement parent, string name) =>
-        JoinWith(
-            ',',
-            SenxsChild(parent, name)
-                    ?.Elements()
-                    .Select(e => e.Value.Trim())
-                    .Where(value => value.Length > 0)
-                ?? Enumerable.Empty<string>()
-        );
-
-    private static void ImportQm(
-        string path,
+    private static ImportReport Convert(
+        XDocument document,
         PluginConfig target,
         ImportReport report,
         IPluginLogger log
     )
     {
+        string root = document.Root.Name.LocalName;
+        if (root != MainBranchRoot)
+        {
+            report.Errors.Add(
+                $"The file is not an Essentials config from the main branch (root element <{MainBranchRoot}>); found <{root}>."
+            );
+            return report;
+        }
+
         try
         {
             XmlSerializer serializer = new XmlSerializer(typeof(PluginConfig));
-            using (FileStream stream = File.OpenRead(path))
+            object deserialized;
+            using (XmlReader reader = document.Root.CreateReader())
+                deserialized = serializer.Deserialize(reader);
+            if (deserialized is not PluginConfig legacy)
             {
-                if (SafeXml.Deserialize(serializer, stream) is not PluginConfig legacy)
-                {
-                    report.Errors.Add("The file did not contain a PluginConfig.");
-                    return;
-                }
-
-                CopyProperties(legacy, target);
-                report.Imported.Add("qm Essentials config (all properties)");
+                report.Errors.Add("The file did not contain a PluginConfig.");
+                return report;
             }
+
+            CopyProperties(legacy, target);
+            report.Imported.Add("Essentials config (all properties)");
         }
         catch (Exception e)
         {
-            log.Warning(e, "Could not deserialize the qm Essentials config {0}", path);
-            report.Errors.Add($"Could not deserialize the qm Essentials config: {e.Message}");
-        }
-    }
-
-    /// <summary>Which build of Sens Essentials saved the file; the two name some options differently.</summary>
-    private enum SensFormat
-    {
-        Torch,
-        Magnetar,
-    }
-
-    /// <summary>
-    /// The Torch build saves its shared EssentialsConfig with XmlSerializer: every option, with the
-    /// names CommandTrigger, BlockLists and URL. The Magnetar build saves its MagnetarConfig through the
-    /// Magnetar config storage: only options that differ from their default, with the names Trigger,
-    /// BlockPresets and Url. The readers below accept both names for each option, so this only
-    /// decides how the report describes the file.
-    /// </summary>
-    private static SensFormat FormatOf(XElement root) =>
-        root.Name.LocalName == "MagnetarConfig"
-        || root.Element("BlockPresets") != null
-        || root.Element("SharedConfig") != null
-            ? SensFormat.Magnetar
-            : SensFormat.Torch;
-
-    /// <summary>Sens Essentials keeps one backpack per player unless the option says otherwise.</summary>
-    private const int SensDefaultBackpackLimit = 1;
-
-    private static void ImportSensEssentials(XElement root, PluginConfig target, ImportReport report)
-    {
-        SensFormat format = FormatOf(root);
-        if (format == SensFormat.Magnetar)
-        {
-            report.Imported.Add(
-                "Source: Sens Essentials for Magnetar (MagnetarConfig; options at their default are not in the file)"
-            );
+            log.Warning(e, "Could not deserialize the Essentials config {0}", report.Source);
+            report.Errors.Add($"Could not deserialize the Essentials config: {e.Message}");
         }
 
-        foreach (XElement element in root.Elements())
-        {
-            string name = element.Name.LocalName;
-            switch (name)
-            {
-                case "AutoCommands":
-                    ImportAutoCommands(element, target, report);
-                    continue;
-                case "InfoCommands":
-                    ImportInfoCommands(element, target, report);
-                    continue;
-                case "BlockLists":
-                case "BlockPresets":
-                    ImportBlockPresets(element, target, report);
-                    continue;
-                case "CleanupPresets":
-                    ImportCleanupPresets(element, target, report);
-                    continue;
-                case "PlayerPermissions":
-                    ImportPlayerPermissions(element, target, report);
-                    continue;
-                case "DiscordLogHandlers":
-                    ImportDiscordHandlers(element, target, report);
-                    continue;
-                case "DiscordRateLimitPerSecond":
-                    report.Skipped.Add(
-                        Inv(
-                            $"DiscordRateLimitPerSecond: the new limit is seconds between messages, kept at {target.DiscordLogRateLimitSeconds}"
-                        )
-                    );
-                    continue;
-                case "DiscordStackTraceEmbedLimit":
-                    if (
-                        int.TryParse(
-                            element.Value.Trim(),
-                            System.Globalization.NumberStyles.Integer,
-                            System.Globalization.CultureInfo.InvariantCulture,
-                            out int stackLimit
-                        )
-                    )
-                    {
-                        target.DiscordStackTraceInlineLimit = Math.Min(Math.Max(stackLimit, 0), 2500);
-                        report.Imported.Add(
-                            Inv($"DiscordStackTraceEmbedLimit -> DiscordStackTraceInlineLimit = {target.DiscordStackTraceInlineLimit}")
-                        );
-                    }
-                    else
-                        report.Skipped.Add($"DiscordStackTraceEmbedLimit: '{element.Value}' is not a number");
-                    continue;
-                case "SenxsUtilitiesImported":
-                    report.Skipped.Add("SenxsUtilitiesImported: only Sens Essentials itself used this marker");
-                    continue;
-                case "SharedConfig":
-                    report.Skipped.Add(
-                        "SharedConfig: shared configs are replaced by named config profiles in the Quasar page"
-                    );
-                    continue;
-            }
-
-            PropertyInfo property = typeof(PluginConfig).GetProperty(
-                name,
-                BindingFlags.Public | BindingFlags.Instance
-            );
-            if (property == null || !property.CanWrite)
-            {
-                report.Skipped.Add($"{name}: no matching option in the new config");
-                continue;
-            }
-
-            if (TrySet(property, target, element.Value, out string error))
-                report.Imported.Add($"{name} = {element.Value}");
-            else
-                report.Skipped.Add($"{name}: {error}");
-        }
-
-        // The Magnetar build leaves every option at its default out of the file, and the Sens Essentials
-        // default is not always this plugin's default.
-        if (format == SensFormat.Magnetar && root.Element("BackpackLimit") == null)
-        {
-            target.BackpackLimit = SensDefaultBackpackLimit;
-            report.Imported.Add(
-                Inv($"BackpackLimit = {SensDefaultBackpackLimit} (not in the file; the Sens Essentials default)")
-            );
-        }
-
-        // The switch is imported as the file has it, wherever it sits in the file, and never inferred
-        // from the rules: a config that has rules and the switch off stays off.
-        int ruleCount = target.PlayerPermissions?.Count ?? 0;
-        if (root.Element("EnableCommandPermissions") != null || root.Element("PlayerPermissions") != null)
-        {
-            report.Imported.Add(
-                Inv(
-                    $"Command permission enforcement is {(target.EnableCommandPermissions ? "on" : "off")} as in the source file ({ruleCount} rule(s) imported)"
-                )
-            );
-        }
-
-        if (ruleCount > 0 && !target.EnableCommandPermissions)
-        {
-            report.Warnings.Add(
-                "Command permission rules were imported but enforcement is off, as it was in the source file. Turn it on with !ess admin permissions on when you want the rules to apply."
-            );
-        }
-    }
-
-    private static void ImportAutoCommands(
-        XElement element,
-        PluginConfig target,
-        ImportReport report
-    )
-    {
-        List<AutoCommand> commands = new List<AutoCommand>();
-        HashSet<string> commandPaths = KnownCommandPaths();
-        int simSpeedSettings = 0;
-        foreach (XElement commandElement in element.Elements())
-        {
-            string name = ChildValue(commandElement, "Name");
-            string shown = name.Trim().Length == 0 ? "(unnamed)" : name.Trim();
-
-            // The Torch build names the trigger CommandTrigger, the Magnetar build Trigger. Sens
-            // keeps the ratio between 0 and 1 and the count at 0 or more; so does the import.
-            AutoCommand command = new AutoCommand
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                Name = name,
-                Trigger = ImportTrigger(ChildAny(commandElement, "CommandTrigger", "Trigger"), shown, report),
-                Compare = ParseEnum(ChildValue(commandElement, "Compare"), TriggerCompare.LessThan),
-                DayOfWeek = ParseEnum(ChildValue(commandElement, "DayOfWeek"), AutoDayOfWeek.All),
-                TriggerRatio = Math.Min(Math.Max(ParseFloat(ChildValue(commandElement, "TriggerRatio")), 0f), 1f),
-                TriggerCount = Math.Max(0d, ParseDouble(ChildValue(commandElement, "TriggerCount"))),
-                Steps = new List<CommandStep>(),
-            };
-
-            if (command.Trigger == AutoTrigger.SimSpeed)
-            {
-                ImportSimSpeed(commandElement, ref command, report);
-                simSpeedSettings++;
-            }
-            else
-            {
-                ImportInterval(ChildValue(commandElement, "Interval").Trim(), ref command, shown, report);
-            }
-
-            XElement stepsElement = commandElement.Element("Steps");
-            if (stepsElement != null)
-            {
-                foreach (XElement stepElement in stepsElement.Elements())
-                {
-                    int number = command.Steps.Count + 1;
-                    command.Steps.Add(
-                        new CommandStep
-                        {
-                            Delay = ImportDelay(ChildValue(stepElement, "Delay").Trim(), shown, number, report),
-                            Action = StepAction.Command,
-                            Command = ImportStepLine(ChildValue(stepElement, "Command"), commandPaths, shown, number, report),
-                            Color = null,
-                            NotifyFont = NotificationFont.Default,
-                            NotifyDurationMs = 0,
-                            ShellScript = null,
-                            ShellTimeoutSeconds = 0,
-                        }
-                    );
-                }
-            }
-
-            commands.Add(command);
-        }
-
-        target.AutoCommands = commands;
-        report.Imported.Add($"AutoCommands ({commands.Count} command(s))");
-        int votes = commands.Count(auto => auto.Trigger == AutoTrigger.Vote);
-        if (votes > 0)
-        {
-            report.Imported.Add(
-                Inv(
-                    $"Vote auto commands ({votes}): Interval, TriggerCount and TriggerRatio are imported as they are; Essentials uses them as Sens Essentials does (Interval is how long the vote lasts, TriggerCount the seconds before the same player can start another vote, TriggerRatio the share of online players that must vote yes)"
-                )
-            );
-        }
-
-        if (simSpeedSettings > 0)
-            report.Imported.Add(
-                Inv($"Sim speed duration, cooldown and hysteresis ({simSpeedSettings} command(s))")
-            );
-    }
-
-    /// <summary>The commands of this plugin by path without the root, or null when the table is not available.</summary>
-    private static HashSet<string> KnownCommandPaths()
-    {
-        CommandLevelTable table = CommandPermissions.LevelProvider();
-        return table == null || table.Count == 0
-            ? null
-            : new HashSet<string>(table.Paths, StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static AutoTrigger ImportTrigger(string text, string shown, ImportReport report)
-    {
-        string trigger = text.Trim();
-        if (trigger.Length == 0)
-            return AutoTrigger.Disabled;
-
-        if (TryParseEnum(trigger, out AutoTrigger parsed))
-            return parsed;
-
-        report.Warnings.Add(
-            $"Auto command '{shown}': the trigger '{trigger}' is not a trigger, so it is Disabled and runs only with !ess admin runauto"
-        );
-        return AutoTrigger.Disabled;
-    }
-
-    /// <summary>
-    /// Sets the Interval of a command that is not a sim speed event. Sens Essentials read a text that
-    /// is not a time as zero and refused to run a Timed, PlayerCount or GridCount command below a
-    /// second and a Scheduled one at 24 hours or more; those are reported, as Essentials refuses them
-    /// too. A Scheduled time that cannot be read was midnight there, and a vote length that cannot
-    /// be used falls back to the vote length setting.
-    /// </summary>
-    private static void ImportInterval(string text, ref AutoCommand command, string shown, ImportReport report)
-    {
-        bool readable = TimeText.TryParse(text, out TimeSpan span);
-        command.Interval = readable ? text : "";
-
-        switch (command.Trigger)
-        {
-            case AutoTrigger.Scheduled:
-                if (!readable)
-                {
-                    command.Interval = "00:00:00";
-                    if (text.Length > 0)
-                        report.Warnings.Add(
-                            $"Auto command '{shown}': the interval '{text}' is not a time; Sens Essentials ran it at midnight, so it is 00:00:00"
-                        );
-                }
-
-                break;
-
-            case AutoTrigger.Vote:
-                if ((readable && span < TimeSpan.FromSeconds(1)) || (!readable && text.Length > 0))
-                {
-                    command.Interval = "";
-                    report.Warnings.Add(
-                        $"Auto command '{shown}': the interval '{text}' is not a vote length of at least 1 second, so the vote length setting is used"
-                    );
-                }
-
-                break;
-
-            case AutoTrigger.Timed:
-            case AutoTrigger.PlayerCount:
-            case AutoTrigger.GridCount:
-                break;
-
-            default:
-                if (!readable && text.Length > 0)
-                {
-                    command.Interval = "";
-                    report.Warnings.Add(
-                        $"Auto command '{shown}': the interval '{text}' is not a time and this trigger does not use it, so it is blank"
-                    );
-                }
-
-                break;
-        }
-
-        string problem = AutoCommandRules.IntervalProblem(command);
-        if (problem != null)
-            report.Warnings.Add(
-                $"Auto command '{shown}': will not run on its own, because the {problem} (interval '{text}'); Sens Essentials did not run it either"
-            );
-    }
-
-    private static string ImportDelay(string text, string shown, int step, ImportReport report)
-    {
-        if (TimeText.IsBlankOrTime(text))
-            return text;
-
-        report.Warnings.Add(
-            Inv($"Auto command '{shown}' step {step}: the delay '{text}' is not a time; Sens Essentials waited no time, so it is blank")
-        );
-        return "";
-    }
-
-    /// <summary>
-    /// A step line as this plugin can run it. Sens Essentials ran any command of the host; a step here
-    /// reaches only the !ess commands, so a line is mapped through the table of Sens commands, and one
-    /// that cannot run is kept as it was and reported.
-    /// </summary>
-    private static string ImportStepLine(
-        string line,
-        HashSet<string> commandPaths,
-        string shown,
-        int step,
-        ImportReport report
-    )
-    {
-        if (SensCommandMap.TryMapStepLine(line, commandPaths, out string mapped, out string problem))
-        {
-            if (!string.Equals(mapped, line, StringComparison.Ordinal))
-                report.Imported.Add(Inv($"Auto command '{shown}' step {step}: '{line.Trim()}' became '{mapped}'"));
-
-            return mapped;
-        }
-
-        report.Warnings.Add(Inv($"Auto command '{shown}' step {step}: will not run: '{line.Trim()}': {problem}"));
-        return line;
-    }
-
-    /// <summary>
-    /// Sens Essentials keeps the sim speed settings in their own elements: the duration the sim speed
-    /// must stay past the ratio, the cooldown between runs and the optional hysteresis. They map to
-    /// TriggerCount (seconds held), Interval (cooldown) and the two hysteresis fields. An element that
-    /// is not in the file has the Sens Essentials default: 5 seconds and 30 seconds, as the Magnetar
-    /// build leaves out an option that is at its default.
-    /// </summary>
-    private static void ImportSimSpeed(XElement commandElement, ref AutoCommand command, ImportReport report)
-    {
-        TimeSpan duration = SensTime(commandElement, "SimSpeedDuration", TimeSpan.FromSeconds(5), command.Name, report);
-        TimeSpan cooldown = SensTime(commandElement, "SimSpeedCooldown", TimeSpan.FromSeconds(30), command.Name, report);
-
-        command.TriggerCount = duration.TotalSeconds;
-
-        // A zero cooldown means none in Sens. Here a blank or zero Interval means 60 seconds, and
-        // triggers are checked once a second, so one second is the nearest to none.
-        command.Interval = (cooldown > TimeSpan.Zero ? cooldown : TimeSpan.FromSeconds(1)).ToString(
-            "c",
-            CultureInfo.InvariantCulture
-        );
-
-        if (commandElement.Element("HysteresisEnabled") != null || commandElement.Element("HysteresisRatio") != null)
-        {
-            float recovery = ParseFloat(ChildValue(commandElement, "HysteresisRatio"));
-            command.HysteresisEnabled = ParseBool(ChildValue(commandElement, "HysteresisEnabled").Trim());
-
-            // Unset, zero, negative or not a number mean the default; Sens caps it at 1.
-            command.HysteresisRatio = recovery > 0f
-                ? Math.Min(recovery, 1f)
-                : TriggerMath.DefaultRecoveryRatio;
-        }
-    }
-
-    private static TimeSpan SensTime(
-        XElement parent,
-        string name,
-        TimeSpan fallback,
-        string commandName,
-        ImportReport report
-    )
-    {
-        XElement element = parent.Element(name);
-        if (element == null)
-            return fallback;
-
-        string text = element.Value.Trim();
-        if (TriggerMath.TryParseSpan(text, out TimeSpan span) && span >= TimeSpan.Zero)
-            return span;
-
-        string used = fallback.ToString("c", CultureInfo.InvariantCulture);
-        report.Skipped.Add(
-            Inv($"Auto command '{commandName}': {name} '{text}' is not a time, using {used}")
-        );
-        return fallback;
-    }
-
-    private static void ImportInfoCommands(
-        XElement element,
-        PluginConfig target,
-        ImportReport report
-    )
-    {
-        List<Shared.Config.InfoCommand> commands = new List<Shared.Config.InfoCommand>();
-        HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (XElement commandElement in element.Elements())
-        {
-            // Sens Essentials answered a chat message that was the whole Command text, whatever the
-            // characters, with or without the !. Essentials answers the first word of a !line, in
-            // letters, digits, - and _. The surrounding spaces, the ! and the case change nothing.
-            string configured = ChildValue(commandElement, "Command");
-            string shown = configured.Trim();
-            string problem = InfoCommandRules.NameProblem(configured);
-            Shared.Config.InfoCommand info = new Shared.Config.InfoCommand
-            {
-                Command = problem == null ? "!" + InfoCommandRules.ConfiguredName(configured) : shown,
-                ChatResponse = ChildValue(commandElement, "ChatResponse"),
-                DialogResponse = ChildValue(commandElement, "DialogResponse"),
-                URL = ChildAny(commandElement, "URL", "Url"),
-            };
-            commands.Add(info);
-
-            if (problem != null)
-                report.Warnings.Add($"Info command '{shown}': will not answer in chat, because {problem}");
-            else if (!InfoCommandRules.HasResponse(info))
-                report.Warnings.Add(
-                    $"Info command '{shown}': will not answer in chat, because it has no chat, dialog or URL response (Sens Essentials swallowed the message and showed nothing)"
-                );
-            else if (!names.Add(InfoCommandRules.ConfiguredName(configured)))
-                report.Warnings.Add(
-                    $"Info command '{shown}': another info command already has this name, and the first one that has a response answers"
-                );
-        }
-
-        target.InfoCommands = commands;
-        report.Imported.Add($"InfoCommands ({commands.Count} command(s))");
-    }
-
-    private static void ImportBlockPresets(
-        XElement element,
-        PluginConfig target,
-        ImportReport report
-    )
-    {
-        List<BlockPreset> presets = new List<BlockPreset>();
-        foreach (XElement presetElement in element.Elements())
-        {
-            List<PresetCondition> conditions = new List<PresetCondition>();
-            XElement conditionsElement = presetElement.Element("Conditions");
-            if (conditionsElement != null)
-            {
-                foreach (XElement conditionElement in conditionsElement.Elements())
-                {
-                    conditions.Add(
-                        new PresetCondition
-                        {
-                            Condition = ConditionToken(ChildValue(conditionElement, "Condition")),
-                            Parameter = ChildValue(conditionElement, "Parameter"),
-                        }
-                    );
-                }
-            }
-
-            List<BlockPresetItem> items = new List<BlockPresetItem>();
-            XElement itemsElement = presetElement.Element("Items");
-            if (itemsElement != null)
-            {
-                foreach (XElement itemElement in itemsElement.Elements())
-                {
-                    items.Add(
-                        new BlockPresetItem
-                        {
-                            Selector = ChildValue(itemElement, "Selector").Equals(
-                                "Subtype",
-                                StringComparison.OrdinalIgnoreCase
-                            )
-                                ? BlockPresetSelector.Subtype
-                                : BlockPresetSelector.Type,
-                            Value = ChildValue(itemElement, "Value"),
-                            Delay = ImportPresetDelay(ChildValue(itemElement, "Delay").Trim(), "Block preset", presetElement, report),
-                        }
-                    );
-                }
-            }
-
-            presets.Add(
-                new BlockPreset
-                {
-                    Name = ChildValue(presetElement, "Name"),
-                    Action = ChildValue(presetElement, "Action").ToLowerInvariant() switch
-                    {
-                        "turnoff" => BlockPresetAction.Off,
-                        "remove" => BlockPresetAction.Remove,
-                        _ => BlockPresetAction.On,
-                    },
-                    Conditions = conditions,
-                    Items = items,
-                }
-            );
-        }
-
-        target.BlockPresets = presets;
-        report.Imported.Add($"{element.Name.LocalName} ({presets.Count} preset(s))");
-    }
-
-    private static void ImportCleanupPresets(
-        XElement element,
-        PluginConfig target,
-        ImportReport report
-    )
-    {
-        List<CleanupPreset> presets = new List<CleanupPreset>();
-        foreach (XElement presetElement in element.Elements())
-        {
-            List<PresetCondition> conditions = new List<PresetCondition>();
-            XElement conditionsElement = presetElement.Element("Conditions");
-            if (conditionsElement != null)
-            {
-                foreach (XElement conditionElement in conditionsElement.Elements())
-                {
-                    conditions.Add(
-                        new PresetCondition
-                        {
-                            Condition = ConditionToken(ChildValue(conditionElement, "Condition")),
-                            Parameter = ChildValue(conditionElement, "Parameter"),
-                        }
-                    );
-                }
-            }
-
-            List<CleanupTarget> targets = new List<CleanupTarget>();
-            XElement targetsElement = presetElement.Element("Targets");
-            if (targetsElement != null)
-            {
-                foreach (XElement targetElement in targetsElement.Elements())
-                {
-                    targets.Add(
-                        new CleanupTarget
-                        {
-                            Condition = ConditionToken(ChildValue(targetElement, "Condition")),
-                            Parameter = ChildValue(targetElement, "Parameter"),
-                            Delay = ImportPresetDelay(ChildValue(targetElement, "Delay").Trim(), "Cleanup preset", presetElement, report),
-                        }
-                    );
-                }
-            }
-
-            presets.Add(
-                new CleanupPreset
-                {
-                    Name = ChildValue(presetElement, "Name"),
-                    Action = ChildValue(presetElement, "Action").Equals(
-                        "DeleteFloatingObjects",
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                        ? CleanupPresetAction.DeleteFloatingObjects
-                        : CleanupPresetAction.Delete,
-                    ApplyToAll = ParseBool(ChildValue(presetElement, "ApplyToAll")),
-                    Targets = targets,
-                    Conditions = conditions,
-                }
-            );
-        }
-
-        target.CleanupPresets = presets;
-        report.Imported.Add($"CleanupPresets ({presets.Count} preset(s))");
-    }
-
-    private static string ImportPresetDelay(string text, string kind, XElement presetElement, ImportReport report)
-    {
-        if (TimeText.IsBlankOrTime(text))
-            return text;
-
-        report.Warnings.Add(
-            $"{kind} '{ChildValue(presetElement, "Name").Trim()}': the delay '{text}' is not a time; Sens Essentials waited no time, so it is blank"
-        );
-        return "";
-    }
-
-    private static string ConditionToken(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return "";
-
-        return name.Trim() switch
-        {
-            "HasTypeFast" => "hastype-fast",
-            "NoTypeFast" => "notype-fast",
-            "HasSubtypeFast" => "hassubtype-fast",
-            "NoSubtypeFast" => "nosubtype-fast",
-            _ => name.Trim().ToLowerInvariant(),
-        };
-    }
-
-    private static void ImportPlayerPermissions(
-        XElement element,
-        PluginConfig target,
-        ImportReport report
-    )
-    {
-        List<CommandPermissionRule> rules = new List<CommandPermissionRule>();
-        HashSet<ulong> seen = new HashSet<ulong>();
-        CommandLevelTable registry = CommandPermissions.LevelProvider();
-        int players = 0;
-        int sourceRules = 0;
-        foreach (XElement playerElement in element.Elements())
-        {
-            string name = ChildValue(playerElement, "PlayerName").Trim();
-            string idText = ChildValue(playerElement, "SteamId").Trim();
-            string label = name.Length > 0 ? name : idText.Length > 0 ? idText : "(unnamed)";
-
-            // Sens Essentials finds a player by Steam id only, uses the first entry of an id, and
-            // ignores an entry without one. A rule of Allow now lends a rank, so an entry that did
-            // nothing before must not start to apply because of a name.
-            if (
-                !ulong.TryParse(idText, NumberStyles.None, CultureInfo.InvariantCulture, out ulong steamId)
-                || steamId == 0
-            )
-            {
-                report.Skipped.Add(
-                    $"Player '{label}': the entry has no Steam ID, so its rules did nothing in Sens Essentials and are not imported"
-                );
-                continue;
-            }
-
-            if (!seen.Add(steamId))
-            {
-                report.Skipped.Add(
-                    $"Player '{label}': another entry above uses the same Steam ID; Sens Essentials uses only the first, so this one is not imported"
-                );
-                continue;
-            }
-
-            players++;
-            List<SensRule> source = new List<SensRule>();
-            XElement rulesElement = playerElement.Element("Rules");
-            foreach (XElement ruleElement in rulesElement?.Elements() ?? Enumerable.Empty<XElement>())
-            {
-                string access = ChildValue(ruleElement, "Access").Trim();
-                bool allow = access.Equals("Allow", StringComparison.OrdinalIgnoreCase);
-                if (!allow && !access.Equals("Deny", StringComparison.OrdinalIgnoreCase))
-                {
-                    report.Skipped.Add(
-                        $"Rule '{ChildValue(ruleElement, "Command")}' of {label}: the access '{access}' is neither Allow nor Deny, so it was not imported"
-                    );
-                    continue;
-                }
-
-                source.Add(new SensRule(ChildValue(ruleElement, "Command"), allow));
-            }
-
-            sourceRules += source.Count;
-            SensRuleMapping mapping = SensCommandMap.MapRules(
-                steamId.ToString(CultureInfo.InvariantCulture),
-                label,
-                source,
-                registry
-            );
-            rules.AddRange(mapping.Rules);
-            report.Imported.AddRange(mapping.Mapped);
-            report.Skipped.AddRange(mapping.Skipped);
-            report.Warnings.AddRange(mapping.Warnings);
-        }
-
-        // The switch is imported by ImportSensEssentials as the file has it; the rules never set it.
-        target.PlayerPermissions = rules;
-        report.Imported.Add(
-            Inv(
-                $"PlayerPermissions ({sourceRules} rule(s) of {players} player(s); {rules.Count} Essentials rule(s) written, with the command paths mapped to this plugin's)"
-            )
-        );
-    }
-
-    private static void ImportDiscordHandlers(
-        XElement element,
-        PluginConfig target,
-        ImportReport report
-    )
-    {
-        List<DiscordLogHandlerConfig> handlers = new List<DiscordLogHandlerConfig>();
-        foreach (XElement handlerElement in element.Elements())
-        {
-            string name = ChildValue(handlerElement, "Name").Trim();
-            string shown = name.Length == 0 ? "(unnamed)" : name;
-
-            foreach (string levelName in new[] { "MinLevel", "MaxLevel" })
-            {
-                string levelText = ChildValue(handlerElement, levelName).Trim();
-                if (levelText.Length > 0 && !TryParseSensLevel(levelText, out _))
-                    report.Warnings.Add(
-                        $"Discord handler '{shown}': {levelName} '{levelText}' is not a log level, so the default is used"
-                    );
-            }
-
-            // Sens Essentials posts to a webhook; this plugin posts to a channel through the bot. A
-            // handler cannot work until its channel is set, so it comes in switched off, as the
-            // migration guide says, whatever it was before.
-            handlers.Add(
-                new DiscordLogHandlerConfig
-                {
-                    Name = name,
-                    ChannelId = "",
-                    Enabled = false,
-                    MinLevel = ParseSensLevel(ChildValue(handlerElement, "MinLevel"), DiscordLogLevel.Warning),
-                    MaxLevel = ParseSensLevel(ChildValue(handlerElement, "MaxLevel"), DiscordLogLevel.Fatal),
-                    LoggerNames = ChildValue(handlerElement, "LoggerNames"),
-                    IgnoredLoggerNames = ChildValue(handlerElement, "IgnoredLoggerNames"),
-                    RolePings = ChildValue(handlerElement, "RolePings"),
-                    UserPings = ChildValue(handlerElement, "UserPings"),
-                    OnlyWhenServerOnline = ParseBool(ChildValue(handlerElement, "OnlyWhenServerOnline")),
-                    IncludeStackTrace = true,
-                }
-            );
-
-            bool wasOn =
-                handlerElement.Element("Enabled") == null || ParseBool(ChildValue(handlerElement, "Enabled").Trim());
-            report.Imported.Add(
-                $"Discord handler '{shown}': switched off with an empty channel{(wasOn ? " (it was on)" : "")}; set its channel ID in the UI, then turn it on"
-            );
-
-            // The URL itself is a secret and is never written to a report.
-            if (ChildValue(handlerElement, "WebhookUrl").Trim().Length > 0)
-                report.Skipped.Add(
-                    $"Discord handler '{shown}': the webhook URL is not imported; webhooks are not supported"
-                );
-        }
-
-        target.DiscordLogHandlers = handlers;
-        if (handlers.Count > 0)
-        {
-            report.Imported.Add(
-                Inv($"DiscordLogHandlers ({handlers.Count} handler(s), all switched off until each has a channel ID)")
-            );
-        }
-    }
-
-    /// <summary>
-    /// A Sens Essentials log level by its name (Trace, Debug, Info, Warn, Error, Fatal; Warning and
-    /// Critical are accepted too) or its number, which is NLog's order. Anything else gives the fallback.
-    /// </summary>
-    internal static DiscordLogLevel ParseSensLevel(string text, DiscordLogLevel fallback) =>
-        TryParseSensLevel(text, out DiscordLogLevel level) ? level : fallback;
-
-    private static bool TryParseSensLevel(string text, out DiscordLogLevel level)
-    {
-        level = DiscordLogLevel.Trace;
-        string value = (text ?? "").Trim();
-        if (value.Length == 0)
-            return false;
-
-        switch (value.ToLowerInvariant())
-        {
-            case "trace":
-                return true;
-            case "debug":
-                level = DiscordLogLevel.Debug;
-                return true;
-            case "info":
-                level = DiscordLogLevel.Info;
-                return true;
-            case "warn":
-            case "warning":
-                level = DiscordLogLevel.Warning;
-                return true;
-            case "error":
-                level = DiscordLogLevel.Error;
-                return true;
-            case "fatal":
-            case "critical":
-                level = DiscordLogLevel.Fatal;
-                return true;
-        }
-
-        if (
-            !int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ordinal)
-            || ordinal < 0
-            || ordinal > (int)DiscordLogLevel.Fatal
-        )
-            return false;
-
-        level = (DiscordLogLevel)ordinal;
-        return true;
+        return report;
     }
 
     private static void CopyProperties(PluginConfig source, PluginConfig target)
@@ -1278,97 +374,6 @@ public static class ConfigImporter
                 continue;
             property.SetValue(target, property.GetValue(source));
         }
-    }
-
-    private static bool TrySet(
-        PropertyInfo property,
-        PluginConfig target,
-        string text,
-        out string error
-    )
-    {
-        error = null;
-        try
-        {
-            Type type = property.PropertyType;
-            object value;
-            if (type == typeof(string))
-                value = text;
-            else if (type == typeof(bool))
-                value = ParseBool(text);
-            else if (type == typeof(int))
-                value = ParseInt(text);
-            else if (type == typeof(long))
-                value = long.Parse(text, CultureInfo.InvariantCulture);
-            else if (type == typeof(float))
-                value = ParseFloat(text);
-            else if (type == typeof(double))
-                value = ParseDouble(text);
-            else if (type.IsEnum)
-                value = Enum.Parse(type, text, true);
-            else
-            {
-                error = $"unsupported type {type.Name}";
-                return false;
-            }
-
-            property.SetValue(target, value);
-            return true;
-        }
-        catch (Exception e)
-        {
-            Plugin.Instance?.Log.Debug(e, "Could not apply the legacy value for {0}", property.Name);
-            error = e.GetType().Name + ": " + e.Message;
-            return false;
-        }
-    }
-
-    private static string ChildValue(XElement parent, string name) =>
-        parent.Element(name)?.Value ?? "";
-
-    private static bool ParseBool(string text) =>
-        bool.TryParse(text, out bool value) && value;
-
-    private static int ParseInt(string text) =>
-        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
-            ? value
-            : 0;
-
-    private static float ParseFloat(string text) =>
-        float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
-            ? value
-            : 0f;
-
-    private static double ParseDouble(string text) =>
-        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-            ? value
-            : 0d;
-
-    private static T ParseEnum<T>(string text, T fallback)
-        where T : struct => TryParseEnum(text, out T value) ? value : fallback;
-
-    private static bool TryParseEnum<T>(string text, out T value)
-        where T : struct
-    {
-        // Enum.TryParse accepts any number, so a value the model does not have must be refused here.
-        // A flags enum (the days of the week) can hold a combination of its members.
-        if (!Enum.TryParse(text, true, out value))
-            return false;
-
-        return typeof(T).IsDefined(typeof(FlagsAttribute), false) || Enum.IsDefined(typeof(T), value);
-    }
-
-    /// <summary>The text of the first of the named child elements that is present, or empty.</summary>
-    private static string ChildAny(XElement parent, params string[] names)
-    {
-        foreach (string name in names)
-        {
-            XElement child = parent.Element(name);
-            if (child != null)
-                return child.Value;
-        }
-
-        return "";
     }
 
     private static void SaveConfig(PluginConfig config)
@@ -1414,11 +419,11 @@ public static class ConfigImporter
             File.Move(temporary, path);
     }
 
-    private static PluginConfig LoadConfig()
-    {
-        using (FileStream stream = File.OpenRead(PluginPaths.ConfigFile))
-            return SafeXml.Deserialize(new XmlSerializer(typeof(PluginConfig)), stream) as PluginConfig;
-    }
+    private static PluginConfig LoadConfig() =>
+        SafeXml.DeserializeFile(
+            new XmlSerializer(typeof(PluginConfig)),
+            PluginPaths.ConfigFile
+        ) as PluginConfig;
 
     private static void Archive(string path, IPluginLogger log)
     {
@@ -1428,9 +433,10 @@ public static class ConfigImporter
             return;
         }
 
+        // The fractional part keeps two imports in the same second apart.
         string folder = Path.Combine(
             PluginPaths.ImportedDir,
-            DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+            DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff", CultureInfo.InvariantCulture)
         );
         Directory.CreateDirectory(folder);
         File.Move(path, Path.Combine(folder, Path.GetFileName(path)));
@@ -1441,7 +447,7 @@ public static class ConfigImporter
 [CommandRoot("ess", "Essentials", "Essentials server commands")]
 public sealed class ConfigImportCommands : CommandModule
 {
-    [Command("admin importconfig check", "Show what a legacy Essentials config would import. Defaults to the single detected file.")]
+    [Command("admin importconfig check", "Show what a main-branch Essentials config would import. Defaults to UserData\\Essentials.cfg.")]
     [Permission(MyPromoteLevel.Admin)]
     public string Check(string path = null)
     {
@@ -1452,7 +458,7 @@ public sealed class ConfigImportCommands : CommandModule
         return report.ToText();
     }
 
-    [Command("admin importconfig apply", "Import a legacy Essentials config, then archive or delete it.")]
+    [Command("admin importconfig apply", "Import a main-branch Essentials config, then archive or delete it.")]
     [Permission(MyPromoteLevel.Admin)]
     public string Apply(string path = null)
     {
@@ -1659,7 +665,8 @@ public static class ConfigValidator
         }
     }
 
-    private static void ValidateInfoCommands(PluginConfig config, List<string> problems)    {
+    private static void ValidateInfoCommands(PluginConfig config, List<string> problems)
+    {
         HashSet<string> commands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (InfoCommand info in config.InfoCommands ?? new List<InfoCommand>())
         {
@@ -1699,6 +706,17 @@ public static class ConfigValidator
             "Owner",
         };
 
+    private static readonly char[] Space = { ' ', '\t' };
+
+    /// <summary>The words of a rule's command: no leading "!" and single spaces.</summary>
+    private static string[] Words(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+            return Array.Empty<string>();
+
+        return command.Trim().TrimStart('!').Split(Space, StringSplitOptions.RemoveEmptyEntries);
+    }
+
     private static void ValidateRules(
         List<CommandPermissionRule> rules,
         string kind,
@@ -1718,7 +736,7 @@ public static class ConfigValidator
                     $"Permission rule (game role): '{rule.Subject}' is not a promote level."
                 );
 
-            string[] words = SensCommandMap.Words(rule.Command);
+            string[] words = Words(rule.Command);
             if (rule.Allowed && words.Length == 1 && words[0] == "*")
                 problems.Add(
                     $"Permission rule ({kind}) '{rule.Subject}': an Allow rule of * lends every command up to the Admin rank to everyone it names."

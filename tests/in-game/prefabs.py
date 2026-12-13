@@ -20,8 +20,10 @@ KINDS = {
     "battery": (
         "BatteryBlock",
         "LargeBlockBatteryBlock",
-        "<Enabled>true</Enabled><CurrentStoredPower>3</CurrentStoredPower>"
-        "<ProducerEnabled>true</ProducerEnabled>",
+        (
+            "<Enabled>true</Enabled><CurrentStoredPower>3</CurrentStoredPower>"
+            "<ProducerEnabled>true</ProducerEnabled>"
+        ),
     ),
     "seat": ("Cockpit", "LargeBlockCockpitSeat", ""),
     "cargo": ("CargoContainer", "LargeBlockSmallContainer", ""),
@@ -30,9 +32,11 @@ KINDS = {
     "gatling": (
         "LargeGatlingTurret",
         "",
-        "<Enabled>false</Enabled><TargetCharacters>false</TargetCharacters>"
-        "<TargetMeteors>false</TargetMeteors><TargetSmallGrids>false</TargetSmallGrids>"
-        "<TargetLargeGrids>false</TargetLargeGrids><TargetMissiles>false</TargetMissiles>",
+        (
+            "<Enabled>false</Enabled><TargetCharacters>false</TargetCharacters>"
+            "<TargetMeteors>false</TargetMeteors><TargetSmallGrids>false</TargetSmallGrids>"
+            "<TargetLargeGrids>false</TargetLargeGrids><TargetMissiles>false</TargetMissiles>"
+        ),
     ),
     "launcher": (
         "SmallMissileLauncher",

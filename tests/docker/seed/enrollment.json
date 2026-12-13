@@ -2,6 +2,6 @@
   "Choice": "self",
   "SetupCompleted": true,
   "PanelId": "",
-  "InstallationSecret": "2f1c0b7a9d4e6f8a1b3c5d7e9f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d0e2f4a",
-  "LocalProxySecret": "8a6c4e2f0b9d7c5a3f1e9b7d5c3a1f0e8d6b4a2c0f9e7d5b3a1c8e6f4d2b0a9c"
+  "InstallationSecret": "test-installation-secret",
+  "LocalProxySecret": "test-local-proxy-secret"
 }

@@ -30,36 +30,104 @@
 #                     server start.
 #   QUASAR_REF        branch or tag of https://github.com/CometWorks/quasar
 #                     that is cloned (depth 1) and used as the contract the
-#                     Essentials Quasar plugin is compiled against, default main.
+#                     Essentials Quasar plugin is compiled against. The default,
+#                     auto, takes the tag of the Quasar image's version
+#                     (v<version> from /opt/quasar/release.json), so the plugin
+#                     is built against the libraries the running Quasar ships
+#                     (SimpleDiscordDotNet among them); main when that tag does
+#                     not exist. Set main to compile against the newest source.
 #   SOURCE_STAMP      changes on every run (the run scripts set it), so Docker
 #                     does not reuse an old clone of the Quasar source.
+#   QUASAR_FROM       release (default): the Quasar of the image runs, and the
+#                     plugin is compiled against the source of QUASAR_REF.
+#                     local: a local Quasar checkout is used for both. The
+#                     plugin is compiled against it, and the image's Quasar,
+#                     Host, Updater and wwwroot are replaced by a build of it,
+#                     so the host ships the same libraries (SimpleDiscordDotNet)
+#                     as the contract. The Go peer stays the image's. The run
+#                     and preview scripts set this with -QuasarSource /
+#                     QUASAR_SOURCE; see tests/docker/README.md.
 #
 # Build context: the repository root (tests/docker/compose.yaml sets it). The
-# context holds only what tests/docker/Dockerfile.dockerignore lets in.
+# context holds only what tests/docker/Dockerfile.dockerignore lets in. The
+# named context quasar-local holds the local Quasar (quasar/) and its local
+# NuGet packages (diagnostics-artifacts/packages/); it is only read when
+# QUASAR_FROM is local.
 ARG QUASAR_VERSION=latest
 ARG MAGNETAR_VERSION=latest
-ARG QUASAR_REF=main
+ARG QUASAR_REF=auto
+ARG QUASAR_FROM=release
 
 FROM ghcr.io/cometworks/magnetar:${MAGNETAR_VERSION} AS magnetar
 
+FROM ghcr.io/cometworks/quasar:${QUASAR_VERSION} AS quasar-image
+
 # The Quasar source, for Quasar.Plugin.Abstractions: the plugin is compiled
-# against the current contract, not against a DLL of the image.
-FROM debian:bookworm-slim AS quasar-src
+# against the source's contract, not against a DLL of the image.
+FROM debian:bookworm-slim AS quasar-src-release
 ARG QUASAR_REF
 ARG SOURCE_STAMP=0
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=quasar-image /opt/quasar/release.json /quasar-release.json
 RUN set -eu; \
-    echo "Fetching the Quasar source (ref $QUASAR_REF, stamp $SOURCE_STAMP)"; \
-    git clone --depth 1 --branch "$QUASAR_REF" https://github.com/CometWorks/quasar /quasar-src; \
+    ref="$QUASAR_REF"; \
+    if [ "$ref" = auto ]; then \
+        image_version="$(sed -n 's/.*"version": *"\([0-9][0-9.]*\)".*/\1/p' /quasar-release.json | head -n 1)"; \
+        if [ -n "$image_version" ] && git ls-remote --exit-code --tags https://github.com/CometWorks/quasar "refs/tags/v$image_version" >/dev/null; then \
+            ref="v$image_version"; \
+        else \
+            echo "WARNING: no Quasar source tag for the image version '${image_version:-unknown}'; compiling against main" >&2; \
+            ref=main; \
+        fi; \
+    fi; \
+    echo "Fetching the Quasar source (ref $ref, stamp $SOURCE_STAMP)"; \
+    git clone --depth 1 --branch "$ref" https://github.com/CometWorks/quasar /quasar-src; \
     echo "Quasar source commit: $(git -C /quasar-src rev-parse HEAD)"; \
     test -f /quasar-src/Quasar.Plugin.Abstractions/Quasar.Plugin.Abstractions.csproj; \
     rm -rf /quasar-src/.git
 
+FROM scratch AS quasar-src-local
+COPY --from=quasar-local /quasar /quasar-src
+
+FROM quasar-src-${QUASAR_FROM} AS quasar-src
+
+# The Quasar that runs. release: the image as published. local: the image with
+# Quasar, Host, Updater and wwwroot built from the local source, the way
+# Quasar's scripts/package-linux-release.sh builds them. Quasar.Agent is not
+# rebuilt: it compiles against the Dedicated Server's assemblies, which only
+# exist in the data volume, so its targets are emptied and the image's
+# Agent folder stays.
+FROM quasar-image AS quasar-host-release
+
+FROM quasar-image AS quasar-host-build
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1
+COPY --from=quasar-local / /q
+RUN set -eu; \
+    cd /q/quasar; \
+    test -f Quasar/Quasar.csproj; \
+    printf '%s\n' '<Project>' '  <Target Name="BuildQuasarAgent" />' '  <Target Name="StageQuasarAgent" />' '  <Target Name="StageQuasarAgentForPublish" />' '</Project>' > /q/skip-agent.targets; \
+    publish='-c Release -r linux-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:CustomAfterMicrosoftCommonTargets=/q/skip-agent.targets -v minimal'; \
+    dotnet publish Quasar/Quasar.csproj $publish -o /q/out; \
+    dotnet publish Quasar.Host/Quasar.Host.csproj $publish -o /q/out/Host; \
+    dotnet publish Quasar.Updater/Quasar.Updater.csproj $publish -o /q/out/Updater; \
+    cp -a Quasar/wwwroot/. /q/out/wwwroot/; \
+    find /q/out -type f -name '*.pdb' -delete; \
+    version="$(/q/out/Quasar --version)"; \
+    printf '{"version":"%s","updaterProtocol":1,"browserTransport":1,"webUi":1}\n' "$version" > /q/out/release.json; \
+    echo "Local Quasar build: $version"
+
+FROM quasar-image AS quasar-host-local
+RUN rm -rf /opt/quasar/wwwroot
+COPY --from=quasar-host-build /q/out/ /opt/quasar/
+
+FROM quasar-host-${QUASAR_FROM} AS quasar-host
+
 # The Quasar image is built on the .NET 10 SDK, so it can build the Essentials
 # Quasar plugin itself.
-FROM ghcr.io/cometworks/quasar:${QUASAR_VERSION} AS plugin-build
+FROM quasar-host AS plugin-build
 
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     TESTINGPLATFORM_TELEMETRY_OPTOUT=1 \
@@ -74,19 +142,19 @@ COPY QuasarPlugin ./QuasarPlugin
 
 # The Quasar version of the image must satisfy the plugin's manifest
 # ("quasarVersion": ">=x.y.z"). The installed version is read from Quasar's
-# deps.json (the entry "Quasar/<version>"). The version of the cloned source is
-# only reported: a source ref newer than the image is allowed, but then the
-# contract may be ahead of the runtime, and the line says so.
+# release.json. The version of the source is only reported: a source ref newer
+# than the image is allowed, but then the contract may be ahead of the runtime,
+# and the line says so.
 RUN set -eu; \
     minimum="$(sed -n 's/.*"quasarVersion": *">=\([0-9][0-9.]*\)".*/\1/p' quasar-plugin.test.json | head -n 1)"; \
-    installed="$(grep -o '"Quasar/[0-9][0-9.]*"' /opt/quasar/Quasar.deps.json | head -n 1 | sed 's:"Quasar/\(.*\)":\1:')"; \
+    installed="$(sed -n 's/.*"version": *"\([0-9][0-9.]*\).*/\1/p' /opt/quasar/release.json | head -n 1)"; \
     source_version="$(sed -n 's:.*<Version>\([0-9][0-9.]*\)</Version>.*:\1:p' /quasar-src/Directory.Build.props | head -n 1)"; \
     echo "Quasar image version: ${installed:-unknown}; source version: ${source_version:-unknown}; Essentials needs >= ${minimum:-unknown}"; \
     if [ -z "$minimum" ]; then \
         echo "ERROR: quasar-plugin.test.json has no quasarVersion of the form >=x.y.z" >&2; exit 1; \
     fi; \
     if [ -z "$installed" ]; then \
-        echo "WARNING: the Quasar version could not be read from /opt/quasar/Quasar.deps.json; the version check was skipped" >&2; \
+        echo "WARNING: the Quasar version could not be read from /opt/quasar/release.json; the version check was skipped" >&2; \
     elif [ "$(printf '%s\n%s\n' "$minimum" "$installed" | sort -V | head -n 1)" != "$minimum" ]; then \
         echo "ERROR: the Quasar image is $installed but Essentials needs Quasar >= $minimum (quasar-plugin.json). Use a newer QUASAR_VERSION." >&2; \
         exit 1; \
@@ -120,7 +188,7 @@ RUN set -eu; \
     cp -a QuasarPlugin/Essentials.Quasar/bin "$plugin/QuasarPlugin/Essentials.Quasar/bin"; \
     cp -a QuasarPlugin/Essentials.Quasar.Browser/wwwroot "$plugin/QuasarPlugin/Essentials.Quasar.Browser/wwwroot"
 
-FROM ghcr.io/cometworks/quasar:${QUASAR_VERSION}
+FROM quasar-host
 
 LABEL org.opencontainers.image.title="Essentials end-to-end suite: Quasar" \
       org.opencontainers.image.description="Quasar with Magnetar, Essentials (test identity) and the E2E helper"

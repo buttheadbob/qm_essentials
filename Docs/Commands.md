@@ -160,8 +160,8 @@ Commands without an explicit level require **Admin**.
 | `!ess admin identity clear` | Admin | Reset one player's identity to a brand-new state: grids they mostly own are deleted, and their faction, GPS markers, reputation and credits are cleared. The identity stays. |
 | `!ess admin identity purge` | Admin | Reset identities that have not logged on in the given number of days like identity clean, and remove the identities too. |
 | `!ess admin importconfig` | Admin | List the legacy configs found on this server. |
-| `!ess admin importconfig apply` | Admin | Import a legacy Essentials config, then archive or delete it. |
-| `!ess admin importconfig check` | Admin | Show what a legacy Essentials config would import. Defaults to the single detected file. |
+| `!ess admin importconfig apply` | Admin | Import a main-branch Essentials config, then archive or delete it. |
+| `!ess admin importconfig check` | Admin | Show what a main-branch Essentials config would import. Defaults to UserData\Essentials.cfg. |
 | `!ess admin isnpc` | Admin | Report whether an identity is an NPC. |
 | `!ess admin kick` | Moderator | Kick a player from the game. |
 | `!ess admin lastlogin` | Admin | Show when an identity last logged in. |

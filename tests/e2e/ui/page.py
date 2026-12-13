@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tests.e2e.harness import wait_for
+from tests.e2e.harness import WaitTimeoutError, wait_for
 from tests.e2e.quasar import HOST, PORT, as_dict, as_list, as_str
 from tests.expect import expect
 
@@ -56,15 +56,15 @@ VIEWPORTS: tuple[tuple[str, int, int], ...] = (
 DESKTOP = VIEWPORTS[0]
 PHONE = VIEWPORTS[-1]
 TABS = (
-    "Config",
-    "Sim Speed",
-    "Automation",
+    "Overview",
+    "Auto Commands",
+    "Info Commands",
+    "Presets",
+    "Settings",
     "Homes",
-    "Logs",
-    "Migration",
-    "Commands",
-    "Instructions",
-    "Status",
+    "Discord",
+    "Tools",
+    "Help",
 )
 AXE_TAGS = ("wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice")
 
@@ -116,8 +116,19 @@ def label_pattern(name: str) -> re.Pattern[str]:
 
 
 def tab_id(name: str) -> str:
-    """Return the id of a tab button: ``Sim Speed`` is ``ess-tab-sim-speed``."""
+    """Return the id of a tab button: ``Auto Commands`` is ``ess-tab-auto-commands``."""
     return "ess-tab-" + name.lower().replace(" ", "-")
+
+
+def sub_tab_id(tab: str, sub: str) -> str:
+    """Return the id of a sub tab button: ``Auto Commands``/``Sim speed`` is
+    ``ess-sub-auto-commands-sim-speed``."""
+    return (
+        "ess-sub-"
+        + tab.lower().replace(" ", "-")
+        + "-"
+        + sub.lower().replace(" ", "-")
+    )
 
 
 def button(scope: Locator | Page, text: str) -> Locator:
@@ -128,52 +139,105 @@ def button(scope: Locator | Page, text: str) -> Locator:
 
 
 class ListEditor:
-    """One structured list editor of the config page (``StructuredListEditor``)."""
+    """One structured list editor of the config page (``StructuredListEditor``).
+
+    A list of named entries (auto commands, presets, info commands, Discord
+    handlers) is a master-detail editor: the entries are on the left and the
+    selected entry's form on the right. A list of small entries (steps, targets,
+    conditions, permission rules) is a table. ``row`` always returns the element
+    that holds the fields of an entry, so the tests read and write it the same
+    way in both shapes.
+    """
 
     def __init__(self, editor: Locator) -> None:
         """Wrap the ``.ess-list-editor`` element of a list."""
         self.editor = editor
 
+    @property
+    def _split(self) -> bool:
+        """Whether this editor is the master-detail shape."""
+        return self.editor.locator(":scope > .ess-split").count() > 0
+
+    def _entries(self) -> Locator:
+        """Return the entries: the buttons on the left, or the table rows."""
+        if self._split:
+            return self.editor.locator(
+                ":scope > .ess-split > .ess-split-list"
+                " > .ess-split-items > .ess-split-row"
+            )
+        return self.editor.locator(
+            ":scope > .ess-list-table > .ess-list-table-row,"
+            " :scope > .ess-list-primitive"
+        )
+
     def add(self) -> None:
         """Click the Add button of this list (not of a list nested in an entry)."""
-        self.editor.locator(
-            ":scope > .ess-list-actions button, :scope > .ess-list-table-toolbar button"
-        ).first.click()
+        if self._split:
+            self.editor.locator(
+                ":scope > .ess-split > .ess-split-list > .ess-split-toolbar button"
+            ).first.click()
+        else:
+            self.editor.locator(
+                ":scope > .ess-list-table-toolbar button,"
+                " :scope > .ess-list-actions button"
+            ).first.click()
 
     def rows(self) -> Locator:
-        """Return the entries of this list: cards, or table rows."""
-        return self.editor.locator(
-            ":scope > .ess-list-item, :scope > .ess-list-table > .ess-list-table-row"
-        )
+        """Return the entries of this list: master-detail entries, or table rows."""
+        return self._entries()
 
     def count(self) -> int:
         """Return how many entries the list shows."""
-        return int(self.rows().count())
+        return int(self._entries().count())
 
     def row(self, index: int) -> Locator:
-        """Return one entry."""
-        return self.rows().nth(index)
+        """Return the element holding the fields of one entry.
+
+        In a master-detail list the entry is selected first, so its form exists.
+        """
+        entry = self._entries().nth(index)
+        if not self._split:
+            return entry
+        item = entry.locator("button.ess-split-item")
+        if "is-selected" not in (item.get_attribute("class") or ""):
+            item.click()
+        return self.editor.locator(
+            ":scope > .ess-split > .ess-split-detail > .ess-list-item"
+        ).first
 
     def nested(self, index: int, position: int = 0) -> ListEditor:
         """Return a list nested in an entry (the steps of a command), counted from 0."""
+        holder = self.row(index)
+        if self._split:
+            return ListEditor(holder.locator(".ess-list-editor-nested").nth(position))
         return ListEditor(
-            self.row(index).locator(".ess-list-editor-nested").nth(position)
+            holder.locator(
+                ".ess-list-table-more .ess-list-editor-nested,"
+                " .ess-list-fields .ess-list-editor-nested"
+            ).nth(position)
         )
 
     def remove(self, index: int) -> None:
         """Remove one entry with its trash button."""
-        self.row(index).locator(
-            ":scope > .ess-list-item-head > .ess-list-row-actions"
-            " > button[aria-label='Remove entry'], "
-            ":scope > .ess-list-row-actions > button[aria-label='Remove entry']"
-        ).first.click()
+        holder = self.row(index)
+        if self._split:
+            holder.locator(
+                ":scope > .ess-list-item-head .ess-list-row-actions"
+                " > button[aria-label='Remove entry']"
+            ).first.click()
+        else:
+            holder.locator(
+                ":scope > .ess-list-row-actions > button[aria-label='Remove entry']"
+            ).first.click()
 
     def clone_button(self, index: int) -> Locator:
         """Return the Clone button of one entry (not of a list nested in it)."""
-        return self.row(index).locator(
-            ":scope > .ess-list-item-head > .ess-list-row-actions > .ess-list-clone, "
-            ":scope > .ess-list-row-actions > .ess-list-clone"
-        )
+        holder = self.row(index)
+        if self._split:
+            return holder.locator(
+                ":scope > .ess-list-item-head .ess-list-row-actions > .ess-list-clone"
+            )
+        return holder.locator(":scope > .ess-list-row-actions > .ess-list-clone")
 
     def clone(self, index: int) -> None:
         """Click the Clone button of one entry."""
@@ -235,6 +299,16 @@ class ListEditor:
     def check(self, index: int, name: str, *, on: bool) -> None:
         """Set a checkbox of an entry."""
         self.field(index, name).set_checked(on)
+
+    def warning(self, index: int) -> str:
+        """Return the warnings an entry shows, joined into one text."""
+        holder = self.row(index)
+        selector = (
+            ":scope > .ess-list-warnings li"
+            if self._split
+            else ":scope > .ess-list-warnings li, .ess-list-table-warn li"
+        )
+        return " ".join(holder.locator(selector).all_inner_texts())
 
 
 class EssentialsUi:
@@ -343,10 +417,28 @@ class EssentialsUi:
 
     # tabs and header ------------------------------------------------------
 
-    def select_tab(self, name: str) -> None:
-        """Click a tab and wait until it is the current one."""
+    def select_tab(self, name: str, sub: str | None = None) -> None:
+        """Click a tab, and one of its sub tabs when ``sub`` is given."""
         self.page.locator(f"#{tab_id(name)}").click()
         self.page.locator(f"#{tab_id(name)}[aria-current=page]").wait_for()
+        if sub is not None:
+            self.select_sub(name, sub)
+
+    def select_sub(self, tab: str, sub: str) -> None:
+        """Click a sub tab of the current tab and wait until it is the current one."""
+        self.page.locator(f"#{sub_tab_id(tab, sub)}").click()
+        self.page.locator(f"#{sub_tab_id(tab, sub)}[aria-current=page]").wait_for()
+
+    def select_group(self, group: str) -> None:
+        """Open a group of the Settings rail (a schema tab id, or ``profiles``)."""
+        self.select_tab("Settings")
+        link = self.page.locator(f"#ess-group-{group}")
+        link.click()
+        self.page.locator(f"#ess-group-{group}[aria-current=page]").wait_for()
+
+    def open_profiles(self) -> None:
+        """Open the Profiles group of the Settings rail."""
+        self.select_group("profiles")
 
     @property
     def panel(self) -> Locator:
@@ -442,8 +534,36 @@ class EssentialsUi:
 
     # config editor controls ----------------------------------------------
 
+    def reveal(self, option: str) -> None:
+        """Open the view that holds a config option, using the global search.
+
+        The page keeps the Settings rail and the list tabs, so an option is only
+        on screen once its view is open. The search box is always in the top bar
+        and opens the best hit; the hits are tried in order in case a tool ranks
+        above the setting.
+        """
+        target = self.page.locator(f"#ess-opt-{option}")
+        if target.count():
+            return
+        search = self.page.locator("#ess-global-search")
+        if search.count() == 0:
+            self.select_tab("Settings")
+        hits = self.page.locator(".ess-search-hit")
+        for _ in range(4):
+            search.fill(option)
+            hits.first.wait_for()
+            for index in range(min(int(hits.count()), 4)):
+                hits.nth(index).click()
+                self.page.wait_for_timeout(SETTLE_MS)
+                if target.count():
+                    return
+                search.fill(option)
+                hits.first.wait_for()
+        target.wait_for(state="attached")
+
     def setting(self, option: str) -> Locator:
-        """Return the block of one config option, found by its option name."""
+        """Return the block of one config option, opening its view when needed."""
+        self.reveal(option)
         return self.page.locator(".ess-setting").filter(
             has=self.page.locator(f"#ess-opt-{option}")
         )
@@ -484,18 +604,27 @@ class EssentialsUi:
             self.setting(option).locator(".ess-setting-control > .ess-list-editor")
         )
 
+    def _savebar_state(self) -> Locator:
+        """Return the state label of the save bar, opening a config view when needed."""
+        state = self.page.locator(".ess-savebar .ess-state")
+        if state.count() == 0:
+            self.select_tab("Settings")
+            if self.page.locator(".ess-savebar").count() == 0:
+                self.select_group("general")
+            state = self.page.locator(".ess-savebar .ess-state")
+        return state.first
+
     def config_state(self) -> str:
-        """Return the state of the config panel: Unsaved changes or In sync."""
-        return str(
-            self.page.locator(".ess-panel-head .ess-state").first.inner_text()
-        ).strip()
+        """Return the state of the editor: Unsaved changes or In sync."""
+        return str(self._savebar_state().inner_text()).strip()
 
     def wait_config_state(self, text: str) -> None:
-        """Wait until the config panel shows ``text`` as its state."""
-        self.page.locator(".ess-panel-head .ess-state", has_text=text).wait_for()
+        """Wait until the save bar shows ``text`` as its state."""
+        self.page.locator(".ess-savebar .ess-state", has_text=text).wait_for()
 
     def apply(self) -> str:
         """Click Apply changes and return the notice of the operation."""
+        self._savebar_state()
         self.dismiss_alerts()
         button(self.page, "Apply changes").click()
         return self.wait_notice("applied")

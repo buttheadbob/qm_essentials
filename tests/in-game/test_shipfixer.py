@@ -10,9 +10,8 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import wait_until
 from session import FRONT, distance, offset, parse

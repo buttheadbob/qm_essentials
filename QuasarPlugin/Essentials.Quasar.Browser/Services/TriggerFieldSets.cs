@@ -151,6 +151,8 @@ public static class TriggerFieldSets
             ("TriggerCount", "SimSpeed") => "Duration (seconds)",
             ("TriggerRatio", "Vote") => "Yes votes needed (0 to 1)",
             ("TriggerRatio", "SimSpeed") => "Threshold ratio (0 to 1)",
+            ("HysteresisEnabled", "SimSpeed") => "Enable Hysteresis",
+            ("HysteresisRatio", "SimSpeed") => "Recovery Ratio",
             _ => null,
         };
 

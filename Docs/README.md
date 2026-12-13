@@ -10,41 +10,55 @@ Documentation for the Essentials Magnetar server plugin for Space Engineers.
 - **[Chat Commands](Commands.md)** — generated reference for every player and
   admin command: auto-command/server control, voting, presets, cleanup, voxels,
   grids, combat regions, economy, ship fixer and PCU/ownership.
-- **[Migrating](Migration.md)** — moving from Sens Essentials, the previous
-  Essentials or Senxs Utilities: what imports, what does not, and the command
-  changes.
+- **[Migrating](Migration.md)** — moving from the main branch of Essentials:
+  what imports and the command changes.
 
 ## Configuration
 
 All settings are edited in the Quasar web UI, generated from the plugin's
-`PluginConfig` schema (`ServerPlugin/Config`). The tabs are:
+`PluginConfig` schema (`ServerPlugin/Config`). The Essentials page opens on **Overview**
+and has nine tabs:
 
 | Tab | What it covers |
 |---|---|
-| **General** | Enable the plugin, matchmaking tags, grid-list output, stop-on-start, voxel deformation controls and combat region visibility. |
-| **MOTD** | Connect messages and the Steam-overlay URL, with new-user variants. |
-| **Cleanup** | Empty-backpack limit and grid look notifications. |
-| **PCU Tools** | PCU transfer limit checking (BlockLimits integration). |
-| **Ship Fixer** | `fixship` cooldown, confirmation window, transfer switch, safe spawn and projector behaviour. Pilots are always ejected. |
-| **Auto Commands** | The auto-command list plus the restart/shutdown sequences and vote duration — see [Auto Commands](AutoCommands.md). |
-| **Presets** | Saved block and cleanup presets with per-item delays and cleanup conditions. |
-| **Homes** | Player homes, cooldown, combat block, per-rank limits and admin commands. |
+| **Overview** | Summary cards, server details, **Validate saved config** and quick tasks that open the other tabs. |
+| **Auto Commands** | Commands (the auto-command list), Countdowns (restart/shutdown sequences), Sim speed (the Simulation speed view of the same list) and Live status — see [Auto Commands](AutoCommands.md). |
 | **Info Commands** | Custom player commands with chat, center-screen notification, dialog and URL responses — see the [player commands](Commands.md#player-commands). |
-| **Admin Tools** | Suit refill. |
-| **Permissions** | Master switch and player, game-role and Discord-role command rules. |
-| **Discord** | Log relay switch, rate limit, stack traces and channel handlers. |
-| **Migration** | What to do with a legacy config after a verified import. |
+| **Presets** | Cleanup and Blocks: saved operations with per-item delays and cleanup conditions. |
+| **Settings** | The plugin's schema tabs in a rail, grouped under Server, Players, Integrations and Manage (Profiles). |
+| **Homes** | Players (list, delete and copy a player's homes), Backup (back up and restore) and Sync (the central homes of plain servers). |
+| **Discord** | Handlers (test a saved handler) and Log buffer (drain, filter and post entries). |
+| **Tools** | Console (run a server command and browse the command list) and Legacy import. |
+| **Help** | How the settings, lists, auto commands, presets, permissions, Discord and profiles work. |
 
-The companion Quasar plugin adds an **Essentials** page (config editor, a **Sim Speed**
-tab for the simulation speed heuristics, named config profiles, homes admin and backup,
-log drain, migration, an **Instructions** tab and a command console) and the `/essentials` Discord
+**Settings** holds these schema tabs:
+
+| Group | Tab | What it covers |
+|---|---|---|
+| Server | **General** | Enable the plugin, matchmaking tags, grid-list output, stop-on-start, voxel deformation controls and combat region visibility. |
+| Server | **MOTD** | Connect messages and the Steam-overlay URL, with new-user variants. |
+| Server | **Cleanup** | Empty-backpack limit and grid look notifications. |
+| Server | **PCU Tools** | PCU transfer limit checking (BlockLimits integration). |
+| Server | **Ship Fixer** | `fixship` cooldown, confirmation window, transfer switch, safe spawn and projector behaviour. Pilots are always ejected. |
+| Server | **Admin Tools** | Suit refill. |
+| Players | **Homes** | Player homes, cooldown, combat block, per-rank limits and admin commands. |
+| Players | **Permissions** | Master switch and player, game-role and Discord-role command rules. |
+| Integrations | **Discord** | Log relay switch, rate limit, stack traces and channel handlers. |
+| Integrations | **Migration** | What to do with a legacy config after a verified import. |
+| Manage | **Profiles** | Named config profiles, saved from the editor and loaded back or assigned to servers. |
+
+The companion Quasar plugin adds the **Essentials** page and the `/essentials` Discord
 command. The page uses Quasar's own theme tokens, so it follows the theme the administrator
-sets in Quasar. In the config editor a removed row can be put back with **Undo** until the next edit,
-auto commands, presets, steps and their items can be moved up and down, and a row that will not
-run shows a warning with the reason. An auto command shows only the fields its trigger uses, and a
-time that cannot be read is marked red. Profiles can be renamed and duplicated, a profile that
-someone else saved first is not overwritten, assigning one to servers asks first and shows each
-server's result, and leaving the page with unsaved edits asks first.
+sets in Quasar. A search box at the top of every tab finds settings, list fields, settings
+pages and tools; Enter opens the best hit, Escape closes the list. A save bar keeps
+**Apply changes** and **Reset** in reach and shows whether the editor matches the server.
+Lists use a master-detail editor: an entry is picked on the left and edited on the right,
+with Add, Clone, drag-to-reorder (or Alt+Up/Down) and **Undo** for a removed row until the
+next edit. A row that will not run shows a warning with the reason, and a time that cannot be
+read is marked in the list. An auto command shows only the fields its trigger uses. Profiles
+can be renamed and duplicated, a profile that someone else saved first is not overwritten,
+assigning one to servers asks first and shows each server's result, and leaving the page with
+unsaved edits asks first.
 
 ![Config dialog example](ConfigDialogExample.png)
 
@@ -53,13 +67,13 @@ server's result, and leaving the page with unsaved edits asks first.
 The relay posts log entries to Discord channels so you hear about errors without watching the
 console. There are no webhooks: the server buffers the entries each handler selects, and the
 Quasar bot posts them to the handler's channel, so the Quasar plugin and a connected bot are
-needed. Open the **Discord** tab, switch the relay on and add a handler for each channel.
+needed. Open **Settings › Integrations › Discord**, switch the relay on and add a handler for each channel.
 
 - **Handlers.** A handler sends to one channel and picks entries by level and logger name. An
   entry goes to every handler that wants it. A handler added in the editor starts on, from
   Warning to Fatal, with no channel; it posts nothing until its channel ID (a number) is set,
   and `!ess admin discord` lists every handler that cannot post and why. Handlers imported from
-  another plugin come over switched off.
+  the main branch keep their channel, levels and on/off state; a handler with no channel posts nothing.
 - **What is relayed.** Essentials' own log and the log of every other Magnetar plugin (everything
   written through the PluginSdk logger). The logger name of an entry is the name of the plugin that
   wrote it. "Only these loggers" and "Never these loggers" take names separated by commas; a name
@@ -81,7 +95,7 @@ needed. Open the **Discord** tab, switch the relay on and add a handler for each
   message with mentions switched off, so the mention is shown but nobody is notified until Quasar
   lets a plugin send allowed mentions.
 - **Test message.** `!ess admin discord test [handler]` queues a test message for one handler (by
-  name, or by its number in the list) or for every handler; the **Logs** tab of the Quasar page lists
+  name, or by its number in the list) or for every handler; **Discord › Handlers** of the Quasar page lists
   the handlers saved on the server with a **Send test message** button for each, and says whether
   Discord accepted it. A test ignores the level filters, the rate limit and the
   handler's on/off switch, but the handler needs a usable channel.
@@ -91,7 +105,7 @@ needed. Open the **Discord** tab, switch the relay on and add a handler for each
 
 ### Voxel deformation
 
-The **General → Voxel Deformation** section has independent switches for missile
+The **Settings › Server › General → Voxel Deformation** section has independent switches for missile
 explosions, meteor impacts on grids, and grid collisions. All are off by default,
 so vanilla deformation remains enabled. The switches suppress voxel cutouts while
 leaving explosion damage, grid damage, and collision physics to the game. A hard

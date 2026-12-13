@@ -10,14 +10,13 @@ from __future__ import annotations
 import re
 import time
 
-import pytest
-
 import prefabs
+import pytest
 import rig
 import world
 from conftest import confirm, wait_until
 from session import FRONT, distance, offset, parse, vector
-from test_voxels import CENTER as ROCK_CENTER, rock  # noqa: F401
+from test_voxels import CENTER as ROCK_CENTER
 
 
 def look_at_grid(player, g: prefabs.Grid, stand=None) -> None:

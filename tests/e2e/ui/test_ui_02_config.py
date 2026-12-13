@@ -1,13 +1,13 @@
 # Copyright (c) 2021
 # SPDX-License-Identifier: MIT
-"""The Config tab: search, sections, editing, Apply, Validate, Reset and Reload.
+"""The Settings tab: search, groups, editing, Apply, Validate, Reset and Refresh.
 
-Covered: the settings search and the empty search result, the section links,
-the unsaved-changes state (panel, summary card, tab badge), Reset, Apply of a
-number, an on/off switch and a choice made with buttons, the server's refusal of
-an invalid value shown as an error alert, Validate saved config, and the
-dialog that asks before Reload discards edits (confirm, cancel, axe). Every
-change is checked on the server through ``state.read``.
+Covered: the global search and its empty result, the Settings rail and its
+groups, the unsaved-changes state (save bar, summary card, tab badge), Reset,
+Apply of a number, an on/off switch and a choice made with buttons, the server's
+refusal of an invalid value shown as an error alert, Validate saved config, and
+the dialog that asks before Refresh server discards edits (confirm, cancel,
+axe). Every change is checked on the server through ``state.read``.
 
 Not covered: the other list editors (test_ui_04 to test_ui_06) and profiles
 (test_ui_03).
@@ -53,28 +53,36 @@ def test_the_editor_shows_the_server_config(
     ui.check_axe("config-editor")
 
 
-def test_search_narrows_the_settings_and_reports_no_match(ui: EssentialsUi) -> None:
-    """The search field hides settings that do not match and says so when none does."""
-    search = ui.page.get_by_label("Search settings")
+def test_global_search_opens_a_setting_and_reports_no_match(
+    ui: EssentialsUi,
+) -> None:
+    """The search box opens the best hit and says so when nothing matches."""
+    search = ui.page.locator("#ess-global-search")
     search.fill("cooldown")
-    ui.page.locator(f"#ess-opt-{BALANCES}").wait_for(state="detached")
-    expect(ui.page.locator(f"#ess-opt-{COOLDOWN}").is_visible(), "the match was hidden")
+    ui.page.locator(".ess-search-hit").first.wait_for()
+    search.press("Enter")
+    ui.page.locator(f"#ess-opt-{COOLDOWN}").wait_for(state="attached")
+    expect(
+        ui.page.locator(f"#ess-opt-{COOLDOWN}").is_visible(), "the match was hidden"
+    )
     search.fill("zzz-no-such-setting")
-    ui.page.locator(".ess-empty", has_text="No settings match").wait_for()
+    ui.page.locator(".ess-search-empty").wait_for()
     ui.check_axe("config-search-empty")
     search.fill("")
-    ui.page.locator(f"#ess-opt-{BALANCES}").wait_for(state="attached")
+    ui.page.locator(".ess-search-results").wait_for(state="detached")
 
 
-def test_section_links_mark_the_section_they_jump_to(ui: EssentialsUi) -> None:
-    """A click on a section link makes it the active one."""
+def test_settings_links_mark_the_group_they_open(ui: EssentialsUi) -> None:
+    """A click on a rail link makes it the current group."""
+    ui.select_tab("Settings")
     links = ui.page.locator(".ess-config-link")
-    expect(links.count() > 1, "the section list has fewer than two links")
+    expect(links.count() > 1, "the Settings rail has fewer than two links")
     links.nth(1).click()
     expect(
         "is-active" in (links.nth(1).get_attribute("class") or ""),
-        "the clicked section link is not active",
+        "the clicked group link is not active",
     )
+    expect_equal(links.nth(1).get_attribute("aria-current"), "page", "current group")
 
 
 def test_editing_marks_the_config_unsaved_and_reset_reverts(
@@ -83,10 +91,12 @@ def test_editing_marks_the_config_unsaved_and_reset_reverts(
     """An edit shows as unsaved in three places; Reset brings the value back."""
     ui.set_number(COOLDOWN, NEW_COOLDOWN)
     ui.wait_config_state(UNSAVED)
+    ui.select_tab("Overview")
     ui.page.locator(".ess-summary-card", has_text=UNSAVED).first.wait_for()
     expect_equal(
-        ui.page.locator("#ess-tab-config .ess-tab-badge").inner_text(), "!", "tab badge"
+        ui.page.locator("#ess-tab-settings .ess-tab-badge").inner_text(), "!", "tab badge"
     )
+    ui.select_tab("Settings")
     button(ui.page, "Reset").click()
     ui.wait_config_state(IN_SYNC)
     expect_equal(ui.number_of(COOLDOWN), str(default_config[COOLDOWN]), COOLDOWN)
@@ -143,29 +153,26 @@ def test_the_server_refuses_an_invalid_value(
 
 
 def test_validate_saved_config_reports_no_problem(ui: EssentialsUi) -> None:
-    """Validate saved config, on two tabs, reports a clean config."""
-    ui.dismiss_alerts()
-    button(ui.page, "Validate saved config").click()
-    ui.wait_notice("No configuration problems found.")
-    ui.select_tab("Status")
+    """Validate saved config on Overview reports a clean config."""
+    ui.select_tab("Overview")
     ui.dismiss_alerts()
     button(ui.page, "Validate saved config").click()
     ui.wait_notice("No configuration problems found.")
 
 
-def test_reload_asks_before_it_discards_edits(ui: EssentialsUi) -> None:
-    """Reload with edits opens a dialog: Cancel keeps them, confirming drops them."""
+def test_refresh_asks_before_it_discards_edits(ui: EssentialsUi) -> None:
+    """Refresh server with edits opens a dialog: Cancel keeps them, confirming drops them."""
     ui.set_number(COOLDOWN, NEW_COOLDOWN)
     ui.wait_config_state(UNSAVED)
-    reload_button = button(ui.page.locator(".ess-config-toolbar"), "Reload")
-    reload_button.click()
+    refresh_button = ui.header_button("Refresh server")
+    refresh_button.click()
     ui.wait_dialog("Discard unsaved changes?")
     ui.check_axe("discard-dialog")
     ui.shot("discard-dialog")
     ui.cancel_dialog()
     expect_equal(ui.number_of(COOLDOWN), str(NEW_COOLDOWN), "the edit after Cancel")
-    reload_button.click()
+    refresh_button.click()
     ui.wait_dialog("Discard unsaved changes?")
     ui.confirm_dialog("Discard and reload")
     ui.wait_config_state(IN_SYNC)
-    expect(ui.number_of(COOLDOWN) != str(NEW_COOLDOWN), "the edit survived the reload")
+    expect(ui.number_of(COOLDOWN) != str(NEW_COOLDOWN), "the edit survived the refresh")

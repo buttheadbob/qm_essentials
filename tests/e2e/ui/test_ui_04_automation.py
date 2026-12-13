@@ -1,14 +1,14 @@
 # Copyright (c) 2021
 # SPDX-License-Identifier: MIT
-"""Auto commands: the editor on the Config tab and the snapshot on the Automation tab.
+"""Auto commands: the editor on Auto Commands › Commands and the Live status sub tab.
 
 Covered: adding auto commands in the list editor (name, trigger, interval, and
 a step with an action, a command and a delay in the nested list), Apply, the
 config the server then holds, the Automation tab (table, filter, the empty
 filter result, Refresh snapshot) against ``automation.read``, editing a
 trigger, removing entries, cloning an auto command (the name, the new id, the
-trigger of the copy and the steps; a simulation speed command keeps its trigger),
-and a plain text setting (the restart sequence).
+trigger of the copy and the steps), and a plain text setting (the restart
+sequence). Sim speed cloning is covered by test_ui_10.
 
 Not covered: that an auto command runs at its time (that is the server's timer,
 not the page), and the day-of-week flag checkboxes.
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.e2e.quasar import as_dict, as_float, as_list, as_str
+from tests.e2e.quasar import as_dict, as_list, as_str
 from tests.expect import expect, expect_equal, expect_in
 
 from .page import button
@@ -37,8 +37,6 @@ AUTO = "AutoCommands"
 TIMED = ("Timed", 2)
 DISABLED = ("Disabled", 0)
 ANNOUNCE = ("Announce", 1)
-SIM_SPEED = ("SimSpeed", 7)
-LESS_THAN = ("LessThan", 0)
 COPY = " copy"
 INTERVAL = "00:30:00"
 STEP_DELAY = "00:00:05"
@@ -65,8 +63,8 @@ def snapshot_ids(world: World) -> list[str]:
 
 
 def refresh_snapshot(ui: EssentialsUi) -> None:
-    """Open the Automation tab and read the snapshot again."""
-    ui.select_tab("Automation")
+    """Open Auto Commands › Live status and read the snapshot again."""
+    ui.select_tab("Auto Commands", "Live status")
     button(ui.page, "Refresh snapshot").click()
     ui.page.locator(".ess-toolbar, .ess-empty").first.wait_for()
 
@@ -112,7 +110,7 @@ def test_add_edit_and_remove_an_auto_command(ui: EssentialsUi, world: World) -> 
     before = row.locator(".ess-pill").first.inner_text()
     ui.check_axe("automation-with-a-command")
 
-    ui.select_tab("Config")
+    editor = ui.list_editor(AUTO)
     editor.pick(0, "Trigger", "Disabled (only via runauto)")
     ui.apply()
     expect_in(
@@ -125,7 +123,7 @@ def test_add_edit_and_remove_an_auto_command(ui: EssentialsUi, world: World) -> 
         "the trigger did not change",
     )
 
-    ui.select_tab("Config")
+    editor = ui.list_editor(AUTO)
     editor.remove(0)
     ui.page.locator(f"#ess-opt-{AUTO}").wait_for()
     expect_equal(editor.count(), 0, "auto commands after Remove")
@@ -203,9 +201,11 @@ def test_an_auto_command_is_cloned_disabled_with_its_steps(
     expect_equal(copied.value(0, "Command"), STEP_TEXT, "step text of the copy")
     expect_equal(copied.value(0, "Delay"), STEP_DELAY, "step delay of the copy")
     copied.fill(0, "Command", "changed in the copy")
+    steps = editor.nested(0)
     expect_equal(
         steps.value(0, "Command"), STEP_TEXT, "the original step after the copy changed"
     )
+    copied = editor.nested(1)
     copied.fill(0, "Command", STEP_TEXT)
     ui.check_axe("auto-command-cloned")
     ui.apply()
@@ -218,54 +218,6 @@ def test_an_auto_command_is_cloned_disabled_with_its_steps(
     expect_equal(
         row.locator(".ess-pill").first.inner_text(), "Disabled", "trigger on the tab"
     )
-
-
-def test_cloning_a_sim_speed_command_keeps_its_settings_and_its_trigger(
-    ui: EssentialsUi, world: World
-) -> None:
-    """A simulation speed command's copy keeps trigger, ratio and seconds."""
-    name = world.unique("uisim")
-    editor = ui.list_editor(AUTO)
-    editor.add()
-    editor.fill(0, "Name", name)
-    editor.pick(0, "Trigger", "Simulation speed")
-    editor.pick(0, "Run when sim speed is", "Less than")
-    editor.fill(0, "Threshold ratio", "0.5")
-    editor.fill(0, "Duration", "30")
-    ui.apply()
-    ui.wait_config_state("In sync")
-
-    editor.clone(0)
-    editor.wait_focus(1)
-    expect_equal(editor.value(1, "Trigger"), "SimSpeed", "trigger of the copy")
-    expect_equal(
-        editor.value(1, "Run when sim speed is"), editor.value(0, "Run when sim speed is"), "compare of the copy"
-    )
-    expect_equal(editor.value(1, "Threshold ratio"), "0.5", "ratio of the copy")
-    expect_equal(
-        editor.value(1, "Duration"),
-        "30",
-        f"seconds of the copy ({editor.row(1).inner_text()!r})",
-    )
-
-    editor.clone(0)
-    names = [editor.value(index, "Name") for index in range(editor.count())]
-    expect_equal(
-        names, [name, f"{name} copy 2", f"{name}{COPY}"], "names after two Clones"
-    )
-    ui.apply()
-
-    saved = config_list(world, AUTO)
-    expect_equal([member(entry, "Name") for entry in saved], names, "names saved")
-    expect_in(member(saved[0], "Trigger"), SIM_SPEED, "trigger of the original")
-    for entry in saved[1:]:
-        expect_in(member(entry, "Trigger"), SIM_SPEED, "trigger of a copy")
-        expect_in(member(entry, "Compare"), LESS_THAN, "compare of a copy")
-        expect_equal(as_float(member(entry, "TriggerRatio")), 0.5, "ratio of a copy")
-        expect_equal(as_float(member(entry, "TriggerCount")), 30.0, "seconds of a copy")
-    ids = snapshot_ids(world)
-    expect(all(ids), f"a command has no id: {ids}")
-    expect_equal(len(set(ids)), len(saved), "the ids are not unique")
 
 
 def test_there_is_no_clone_button_without_an_entry(ui: EssentialsUi) -> None:
@@ -288,10 +240,14 @@ def test_the_automation_filter_narrows_the_table(
     first = world.unique("uifilter")
     second = world.unique("uiother")
     editor = ui.list_editor(AUTO)
-    for index, name in enumerate((first, second)):
-        editor.add()
-        editor.fill(index, "Name", name)
-        editor.pick(index, "Trigger", "Simulation speed")
+    editor.add()
+    editor.fill(0, "Name", first)
+    editor.add()
+    editor.fill(1, "Name", second)
+    # The Commands view hides Sim speed events as soon as their trigger changes,
+    # so both triggers are set while both entries are still visible.
+    editor.pick(0, "Trigger", "Simulation speed")
+    editor.pick(0, "Trigger", "Simulation speed")
     ui.apply()
     expect_equal(
         sorted(snapshot_names(world)), sorted([first, second]), "automation.read"

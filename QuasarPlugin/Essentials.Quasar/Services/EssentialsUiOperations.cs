@@ -12,7 +12,7 @@ using Quasar.Plugin.Abstractions.Security;
 namespace EssentialsQuasar.Services;
 
 /// <summary>
-/// The browser SDK operations the Quasar 1.7 page calls. The page runs in the
+/// The browser SDK operations the Quasar 1.8 page calls. The page runs in the
 /// browser; the companion channel, files and Discord stay in the worker, so every
 /// request is authorized and audited here.
 /// </summary>
@@ -28,6 +28,9 @@ public static class EssentialsUiOperations
     private const int MaximumLogEntryLength = 10000;
     private const int MaximumLogMessages = 8;
     private const int MaximumHandlerNameLength = 256;
+
+    // A 4 MiB legacy config as base64 in a small JSON body.
+    private const long MaximumImportUploadBytes = 6L * 1024 * 1024;
 
     public static void Register(IServiceCollection services, QuasarPluginContext context)
     {
@@ -284,6 +287,42 @@ public static class EssentialsUiOperations
             (caller, request, token) => ImportAsync(caller, "import.apply", request, token),
             Change(
                 "Imports a checked legacy Essentials config on one server and archives the old file.",
+                TimeSpan.FromSeconds(120)
+            )
+        );
+
+        services.AddQuasarUpload<ImportFileUploadRequest, ImportResultDto>(
+            plugin,
+            EssentialsOperations.ImportFileCheck,
+            [QuasarPolicyNames.CanEditConfigs],
+            MaximumImportUploadBytes,
+            async (caller, request, stream, token) =>
+            {
+                string content = await ReadImportUploadAsync(stream, token);
+                return new QuasarUpload<ImportResultDto>(
+                    commitToken => ImportFileAsync(caller, "import.check", request, content, commitToken)
+                );
+            },
+            Read(
+                "Checks a legacy Essentials config uploaded from the admin's computer on one server, in memory, without importing it.",
+                TimeSpan.FromSeconds(60)
+            )
+        );
+
+        services.AddQuasarUpload<ImportFileUploadRequest, ImportResultDto>(
+            plugin,
+            EssentialsOperations.ImportFileApply,
+            [QuasarPolicyNames.CanControlServers],
+            MaximumImportUploadBytes,
+            async (caller, request, stream, token) =>
+            {
+                string content = await ReadImportUploadAsync(stream, token);
+                return new QuasarUpload<ImportResultDto>(
+                    commitToken => ImportFileAsync(caller, "import.apply", request, content, commitToken)
+                );
+            },
+            Change(
+                "Imports a legacy Essentials config uploaded from the admin's computer on one server; the upload is read in memory and not saved.",
                 TimeSpan.FromSeconds(120)
             )
         );
@@ -1169,7 +1208,52 @@ public static class EssentialsUiOperations
 
         JsonElement response = await Companion(caller)
             .SendToAsync(serverId, operation, new { path }, token);
+        return ImportResultOf(response);
+    }
 
+    private static async Task<string> ReadImportUploadAsync(Stream stream, CancellationToken token)
+    {
+        ImportFileBody? body;
+        try
+        {
+            body = await JsonSerializer.DeserializeAsync<ImportFileBody>(
+                stream,
+                EssentialsJson.Options,
+                token
+            );
+        }
+        catch (JsonException)
+        {
+            throw new QuasarOperationException(400, "The uploaded config is not valid JSON.");
+        }
+
+        string content = body?.ContentBase64?.Trim() ?? "";
+        if (content.Length == 0)
+            throw new QuasarOperationException(400, "The uploaded file is empty.");
+
+        return content;
+    }
+
+    private static async Task<ImportResultDto> ImportFileAsync(
+        QuasarOperationContext caller,
+        string operation,
+        ImportFileUploadRequest request,
+        string content,
+        CancellationToken token
+    )
+    {
+        string serverId = RequireServerId(request.ServerId);
+        string fileName = (request.FileName ?? "").Trim();
+        if (fileName.Length > MaximumPathLength)
+            fileName = fileName[..MaximumPathLength];
+
+        JsonElement response = await Companion(caller)
+            .SendToAsync(serverId, operation, new { content, fileName }, token);
+        return ImportResultOf(response);
+    }
+
+    private static ImportResultDto ImportResultOf(JsonElement response)
+    {
         return new ImportResultDto
         {
             Success = EssentialsCompanion.Succeeded(response),

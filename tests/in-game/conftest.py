@@ -24,10 +24,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import prefabs  # noqa: E402
-import rig  # noqa: E402
-import session  # noqa: E402
-from session import CLIENTS, SERVER, parse, vector  # noqa: E402
+import prefabs
+import rig
+import session
+from session import CLIENTS, SERVER, parse, vector
 
 ATTACH = os.environ.get("ES_ATTACH") == "1"
 KEEP = os.environ.get("ES_KEEP") == "1"

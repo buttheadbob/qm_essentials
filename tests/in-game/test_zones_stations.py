@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import re
 
-import pytest
-
 import prefabs
+import pytest
 import world
 from conftest import confirm, wait_until
 from session import FRONT, HOME, offset, parse

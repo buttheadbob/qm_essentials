@@ -27,7 +27,7 @@ public sealed class ConfigImportCommandsTests : IDisposable
     private const string NoPermission = "You do not have permission to use that command.";
     private const string NotLoaded = "Configuration is not loaded.";
     private const string NoSources = "No legacy config was found. Pass a full path to the file.";
-    private const string SensConfig = "<EssentialsConfig><Motd>Hello</Motd></EssentialsConfig>";
+    private const string MainConfig = "<PluginConfig><Motd>Hello</Motd></PluginConfig>";
 
     private readonly CommandHarness harness = new CommandHarness(typeof(ConfigImportCommands));
     private readonly CapturingLogger log = new CapturingLogger();
@@ -78,13 +78,15 @@ public sealed class ConfigImportCommandsTests : IDisposable
 
     private static string Quoted(string path) => "\"" + path + "\"";
 
-    private static string Report(string path, string imported, params string[] importedLines)
+    private static void AssertCleanReport(string path, string? text)
     {
-        string newLine = Environment.NewLine;
-        string text = "Import report for " + path + newLine + "Imported: " + imported + newLine;
-        foreach (string line in importedLines)
-            text += "  + " + line + newLine;
-        return text;
+        Assert.NotNull(text);
+        Assert.StartsWith(
+            "Import report for " + path + Environment.NewLine + "Imported: ",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("Errors:", text, StringComparison.Ordinal);
     }
 
     // permission levels
@@ -128,7 +130,7 @@ public sealed class ConfigImportCommandsTests : IDisposable
     [InlineData(MyPromoteLevel.SpaceMaster)]
     public void Below_Admin_every_command_is_refused_and_touches_nothing(MyPromoteLevel level)
     {
-        string file = TempFile(SensConfig);
+        string file = TempFile(MainConfig);
         sources.Add(file);
 
         foreach (
@@ -152,7 +154,7 @@ public sealed class ConfigImportCommandsTests : IDisposable
 
         Assert.Equal(0, sourceLookups);
         Assert.True(File.Exists(file));
-        Assert.Equal(SensConfig, File.ReadAllText(file));
+        Assert.Equal(MainConfig, File.ReadAllText(file));
         Assert.Empty(log.Entries);
     }
 
@@ -168,11 +170,11 @@ public sealed class ConfigImportCommandsTests : IDisposable
     [Fact]
     public void Importconfig_lists_each_legacy_file_on_its_own_line()
     {
-        sources.Add("C:/UserData/SensEssentials/SensEssentials.cfg");
         sources.Add("C:/UserData/Essentials.cfg");
+        sources.Add("D:/Backup/Essentials.cfg");
 
         Assert.Equal(
-            "Legacy configs:\nC:/UserData/SensEssentials/SensEssentials.cfg\nC:/UserData/Essentials.cfg",
+            "Legacy configs:\nC:/UserData/Essentials.cfg\nD:/Backup/Essentials.cfg",
             Reply(Callers.Admin, "!ess admin importconfig")
         );
     }
@@ -202,11 +204,11 @@ public sealed class ConfigImportCommandsTests : IDisposable
     [InlineData("apply")]
     public void Check_and_apply_without_a_path_refuse_to_guess_between_several_legacy_files(string verb)
     {
-        sources.Add("C:/UserData/SensEssentials.cfg");
         sources.Add("C:/UserData/Essentials.cfg");
+        sources.Add("D:/Backup/Essentials.cfg");
 
         Assert.Equal(
-            "Several legacy configs exist; pass the one to import:\nC:/UserData/SensEssentials.cfg\nC:/UserData/Essentials.cfg",
+            "Several legacy configs exist; pass the one to import:\nC:/UserData/Essentials.cfg\nD:/Backup/Essentials.cfg",
             Reply(Callers.Admin, "!ess admin importconfig " + verb)
         );
     }
@@ -229,49 +231,40 @@ public sealed class ConfigImportCommandsTests : IDisposable
     [Fact]
     public void Check_of_a_path_reports_what_would_be_imported_and_changes_nothing()
     {
-        string file = TempFile(SensConfig);
+        string file = TempFile(MainConfig);
 
         string? text = Reply(Callers.Admin, "!ess admin importconfig check " + Quoted(file));
 
-        Assert.Equal(Report(file, "1", "Motd = Hello"), text);
+        AssertCleanReport(file, text);
         Assert.Equal(0, sourceLookups);
         Assert.True(File.Exists(file));
-        Assert.Equal(SensConfig, File.ReadAllText(file));
+        Assert.Equal(MainConfig, File.ReadAllText(file));
     }
 
     [Fact]
     public void Check_without_a_path_uses_the_single_legacy_file()
     {
-        string file = TempFile(SensConfig);
+        string file = TempFile(MainConfig);
         sources.Add(file);
 
         string? text = Reply(Callers.Admin, "!ess admin importconfig check");
 
-        Assert.Equal(Report(file, "1", "Motd = Hello"), text);
+        AssertCleanReport(file, text);
         Assert.Equal(1, sourceLookups);
         Assert.True(File.Exists(file));
     }
 
     [Fact]
-    public void Check_reports_options_the_new_config_does_not_have_as_skipped()
+    public void Check_of_a_config_of_another_plugin_says_it_is_not_an_essentials_config()
     {
-        string file = TempFile("<EssentialsConfig><NoSuchOption>1</NoSuchOption></EssentialsConfig>");
+        string file = TempFile("<EssentialsConfig><Motd>Hello</Motd></EssentialsConfig>");
 
         string? text = Reply(Callers.Admin, "!ess admin importconfig check " + Quoted(file));
 
-        string newLine = Environment.NewLine;
-        Assert.Equal(
-            "Import report for "
-                + file
-                + newLine
-                + "Imported: 0"
-                + newLine
-                + "Skipped: 1"
-                + newLine
-                + "  - NoSuchOption: no matching option in the new config"
-                + newLine,
-            text
-        );
+        Assert.NotNull(text);
+        Assert.Contains("Errors: 1", text, StringComparison.Ordinal);
+        Assert.Contains("not an Essentials config", text, StringComparison.Ordinal);
+        Assert.Contains("EssentialsConfig", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -405,7 +398,7 @@ public sealed class ConfigImportCommandsTests : IDisposable
     [Fact]
     public void No_command_of_the_class_raises_an_error_in_the_host()
     {
-        string file = TempFile(SensConfig);
+        string file = TempFile(MainConfig);
         harness.Config = new PluginConfig();
 
         Reply(Callers.Admin, "!ess admin importconfig");

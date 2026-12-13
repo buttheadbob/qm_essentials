@@ -34,6 +34,7 @@ public sealed class AutoCommandExecutor : IDisposable
     private readonly IPluginLogger log;
     private readonly Func<DateTime> clock;
     private readonly CommandDispatcher dispatcher;
+    private readonly HashSet<string> ownRoots;
     private readonly AutoCommandResponder responder;
     private readonly VoteService votes;
 
@@ -85,6 +86,10 @@ public sealed class AutoCommandExecutor : IDisposable
         CommandRegistry registry = new CommandRegistry();
         registry.RegisterAssembly(typeof(EssentialsCommandModule).Assembly);
         dispatcher = new CommandDispatcher(registry, (message, ex) => log.Error(ex, message));
+        ownRoots = new HashSet<string>(
+            registry.Prefixes.Select(prefix => prefix.TrimStart('!')),
+            StringComparer.OrdinalIgnoreCase
+        );
 
         StepDirector.StepExecutor = ExecuteStep;
         StepDirector.ErrorHandler = (error, message) => log.Error(error, message);
@@ -632,8 +637,38 @@ public sealed class AutoCommandExecutor : IDisposable
         if (line[0] != '!')
             line = "!" + line;
 
-        if (!dispatcher.Handle(line, serverCaller, responder))
-            log.Warning("Auto command step: unrecognised command line '{0}'", line);
+        if (dispatcher.Handle(line, serverCaller, responder))
+            return;
+
+        // A line of another plugin or of the host ("!PBLimiter ...") is run by the host, as a chat
+        // command of the server would be. A line of an Essentials root is not: it was not handled above.
+        if (!OwnsRoot(line) && RunOnHost(line))
+            return;
+
+        log.Warning("Auto command step: unrecognised command line '{0}'", line);
+    }
+
+    private bool OwnsRoot(string line)
+    {
+        string body = line.TrimStart('!');
+        int end = 0;
+        while (end < body.Length && !char.IsWhiteSpace(body[end]))
+            end++;
+        return ownRoots.Contains(body.Substring(0, end));
+    }
+
+    private bool RunOnHost(string line)
+    {
+        try
+        {
+            return ServerCommands.Execute(line, serverCaller, responder);
+        }
+        catch (InvalidOperationException e)
+        {
+            // The host has no chat command support (or none for plugins).
+            log.Warning("Auto command step: '{0}' could not be run by the host: {1}", line, e.Message);
+            return true;
+        }
     }
 
     private void Announce(string text, string colorText)

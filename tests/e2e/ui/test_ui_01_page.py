@@ -23,7 +23,7 @@ import pytest
 from tests.e2e.quasar import as_dict, as_str
 from tests.expect import expect, expect_equal, expect_in
 
-from .page import PHONE, TABS, VIEWPORTS, tab_id
+from .page import PHONE, TABS, VIEWPORTS, sub_tab_id, tab_id
 
 if TYPE_CHECKING:
     from tests.e2e.harness import World
@@ -36,11 +36,9 @@ TEST_TITLE = "Essentials Test"
 SERVER_NAME = "Essentials end-to-end"
 WORLD_LOADED = "World loaded"
 SUMMARY_CARDS = (
-    ("Pending logs", "Logs"),
-    ("Central homes", "Homes"),
-    ("Plugin", "Status"),
-    ("World", "Status"),
-    ("Config", "Config"),
+    ("Pending logs", "Discord", "Log buffer"),
+    ("Central homes", "Homes", "Sync"),
+    ("Settings", "Settings", ""),
 )
 
 
@@ -82,12 +80,16 @@ def test_every_tab_has_screenshots_a_clean_axe_report_and_no_scroll(
     expect(not lines, f"axe found violations on the {tab} tab:\n" + "\n".join(lines))
 
 
-@pytest.mark.parametrize(("card", "tab"), SUMMARY_CARDS)
-def test_summary_cards_open_their_tabs(ui: EssentialsUi, card: str, tab: str) -> None:
-    """Each card of the summary row is a button that opens its tab."""
-    ui.select_tab("Commands")
+@pytest.mark.parametrize(("card", "tab", "sub"), SUMMARY_CARDS)
+def test_summary_cards_open_their_tabs(
+    ui: EssentialsUi, card: str, tab: str, sub: str
+) -> None:
+    """Each clickable card of the summary row opens its tab and sub tab."""
+    ui.select_tab("Overview")
     ui.page.locator(".ess-summary-card", has_text=card).first.click()
     ui.page.locator(f"#{tab_id(tab)}[aria-current=page]").wait_for()
+    if sub:
+        ui.page.locator(f"#{sub_tab_id(tab, sub)}[aria-current=page]").wait_for()
 
 
 def test_the_server_menu_lists_the_server_and_closes_with_escape(

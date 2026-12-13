@@ -56,8 +56,8 @@ def seeded(world: World) -> World:
 
 
 def load_homes(ui: EssentialsUi, player: str) -> None:
-    """Type a player into the Homes tab and click Load homes."""
-    ui.select_tab("Homes")
+    """Type a player into Homes › Players and click Load homes."""
+    ui.select_tab("Homes", "Players")
     box = ui.page.get_by_placeholder("Name or Steam ID")
     box.fill(player)
     box.press("Tab")
@@ -158,7 +158,7 @@ def test_delete_all_homes_of_a_player(ui: EssentialsUi, seeded: World) -> None:
 
 def test_back_up_and_restore_the_homes(ui: EssentialsUi, seeded: World) -> None:
     """Back up shows the file; Restore brings a deleted home back."""
-    ui.select_tab("Homes")
+    ui.select_tab("Homes", "Backup")
     ui.dismiss_alerts()
     button(ui.page, "Back up").click()
     notice = ui.wait_notice("Homes backed up to ")
@@ -174,6 +174,7 @@ def test_back_up_and_restore_the_homes(ui: EssentialsUi, seeded: World) -> None:
     load_homes(ui, PLAYER_ONE)
     ui.page.locator(ROWS).first.wait_for()
 
+    ui.select_tab("Homes", "Backup")
     ui.dismiss_alerts()
     button(ui.page, "Restore").click()
     ui.wait_dialog("Restore homes backup")
@@ -198,6 +199,7 @@ def test_copy_buttons_put_text_on_the_clipboard(
     ui.wait_notice("Copied home position.")
     expect_equal(ui.page.evaluate(CLIPBOARD), shown, "clipboard after Copy")
 
+    ui.select_tab("Homes", "Backup")
     ui.dismiss_alerts()
     button(ui.page, "Back up").click()
     ui.wait_notice("Homes backed up to ")
@@ -212,6 +214,6 @@ def test_the_central_sync_card_counts_the_homes(
     ui: EssentialsUi, seeded: World
 ) -> None:
     """The card shows the number of central homes the server reports."""
-    ui.select_tab("Homes")
+    ui.select_tab("Homes", "Sync")
     card = ui.page.locator(".ess-sync-card", has_text="Quasar central sync")
     expect_in(str(central_home_count(seeded)), card.inner_text(), "central sync card")

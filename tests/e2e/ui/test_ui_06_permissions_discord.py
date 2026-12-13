@@ -1,6 +1,6 @@
 # Copyright (c) 2021
 # SPDX-License-Identifier: MIT
-"""The Permissions and Discord sections of the Config tab.
+"""The Permissions and Discord groups of the Settings tab.
 
 Covered: the command permission switch and the three rule lists (player, game
 role, Discord role) with their table editors, Apply, and what the server then
@@ -58,7 +58,7 @@ def test_a_role_rule_made_in_the_editor_is_enforced(
     editor.put(0, "Subject", "None")
     editor.put(0, "Command", "econ check")
     editor.check(0, "Allowed", on=False)
-    editor.put(0, "Scope", BOTH)
+    editor.pick(0, "Scope", BOTH)
     ui.shot("permission-rule-edited")
     ui.check_axe("permission-rule-editor")
     ui.apply()
@@ -105,7 +105,7 @@ def test_each_rule_list_adds_and_applies_a_rule(
     editor.put(0, "Subject", subject)
     editor.put(0, "Command", command)
     editor.check(0, "Allowed", on=True)
-    editor.put(0, "Scope", BOTH)
+    editor.pick(0, "Scope", BOTH)
     ui.apply()
     saved = config_list(world, option)
     expect_equal(len(saved), 1, f"{option} on the server")

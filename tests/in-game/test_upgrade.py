@@ -21,7 +21,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-
 import rig
 import session
 from session import SERVER

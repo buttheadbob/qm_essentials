@@ -16,8 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import rig  # noqa: E402
-import world  # noqa: E402
+import rig
+import world
 
 SERVER = rig.Server()
 CLIENT_A = rig.Client(1, "Alpha")

@@ -1,14 +1,21 @@
 @namespace EssentialsQuasar.Components
 @using System.Globalization
 
-<div class="ess-setting @(Option.Kind == "bool" ? "ess-setting-bool" : "") @(Option.Kind == "list" ? "ess-setting-wide" : "")">
-    <div class="ess-setting-copy">
-        <span id="@LabelId" class="ess-setting-label">@Option.Label</span>
-        @if (!string.IsNullOrWhiteSpace(Option.Description))
-        {
-            <small class="ess-setting-desc">@Option.Description</small>
-        }
-    </div>
+<div class="ess-setting @(Option.Kind == "bool" ? "ess-setting-bool" : "") @(IsWide ? "ess-setting-wide" : "") @(Bare ? "ess-setting-bare" : "")">
+    @if (Bare)
+    {
+        <span id="@LabelId" class="ess-visually-hidden">@Option.Label</span>
+    }
+    else
+    {
+        <div class="ess-setting-copy">
+            <span id="@LabelId" class="ess-setting-label">@Option.Label</span>
+            @if (!string.IsNullOrWhiteSpace(Option.Description))
+            {
+                <small class="ess-setting-desc">@Option.Description</small>
+            }
+        </div>
+    }
     <div class="ess-setting-control">
         @switch (Option.Kind)
         {
@@ -98,6 +105,13 @@
     [Parameter] public string Value { get; set; } = "";
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
     [Parameter] public bool Disabled { get; set; }
+
+    // Leaves out the label and description, for a list that is the whole view it sits on (the view's
+    // heading already names it).
+    [Parameter] public bool Bare { get; set; }
+
+    // Lists, multi-line text (such as the MOTD) and JSON take the full width of the settings grid.
+    private bool IsWide => Option.Kind is "list" or "struct" || (Option.Kind == "string" && Option.Multiline);
 
     // Choices offered for a text option; the text stays free.
     [Parameter] public IReadOnlyList<SuggestionEntry>? Suggestions { get; set; }

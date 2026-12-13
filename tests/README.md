@@ -75,10 +75,12 @@ It is not part of `./scripts/test.ps1`, and a plain `uv run pytest` skips it (`t
 browser tests, is ignored in `pyproject.toml`). See [docker/README.md](docker/README.md) for the
 flags, what the run downloads, the volumes and what stays manual.
 
-Nothing in this repository automates a game client. There is no simulated keyboard or mouse for a
-game and no fake player that connects: commands run as the server console through Quasar's
-`chat.command.run` and Essentials' `commands.run`, and `!e2e as` hands a made-up caller to the
-command dispatcher inside the server. Behaviour that needs a player's own character (looking at a
-grid, sitting in a cockpit, setting or using a home, teleporting) is checked by hand on a test
-server. `tests/test-identity` describes the test build that runs next to a production install
-without sharing its ids, routes or data.
+The Docker suite does not drive a game client: commands run as the server console through
+Quasar's `chat.command.run` and Essentials' `commands.run`, and `!e2e as` hands a made-up caller
+to the command dispatcher inside the server. The in-game suite in `tests/in-game` does drive two
+headless game clients through the Remote plugin; it needs the `se` workspace and is run
+explicitly, and its tests are still being ported to the merged `!ess` command surface (see its
+README). Behaviour that needs a player's own character (looking at a grid, sitting in a cockpit,
+setting or using a home, teleporting) is still checked by hand on a test server.
+`tests/test-identity` describes the test build that runs next to a production install without
+sharing its ids, routes or data.
